@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack -p 3131",
+    "prebuild": "node scripts/ensure-binaries.mjs",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint"

@@ -47,8 +47,8 @@ export async function runFindomain(domain: string, timeoutMs: number = 50000): P
   const results = new Set<string>();
 
   return new Promise<string[]>((resolve) => {
-    // Flags: -t <target> -u <output_file> -q (quiet mode)
-    const args = ['-t', cleanDomain, '-u', tempOutputFile, '-q'];
+    // Flags: -t <target> -u <output_file> -q (quiet mode) --source-timeout 12
+    const args = ['-t', cleanDomain, '-u', tempOutputFile, '-q', '--source-timeout', '12'];
 
     console.log(`[FindomainRunner] Executing Findomain OSINT recon on: ${cleanDomain}`);
 

@@ -646,49 +646,77 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
       }
     }
 
-    // 14B. Seed known national/regional governance hubs for multi-part governance roots
+    // 14B. Seed comprehensive national & regional governance hubs for multi-part governance roots
     if (cleanRoot === 'gov.in') {
       const governanceHubs = [
-        'karnataka.gov.in', 'maharashtra.gov.in', 'delhi.gov.in', 'up.gov.in', 'tn.gov.in',
-        'gujarat.gov.in', 'mp.gov.in', 'rajasthan.gov.in', 'wb.gov.in', 'kerala.gov.in',
-        'telangana.gov.in', 'ap.gov.in', 'punjab.gov.in', 'bihar.gov.in', 'haryana.gov.in',
-        'odisha.gov.in', 'assam.gov.in', 'jharkhand.gov.in', 'chhattisgarh.gov.in',
-        'uttarakhand.gov.in', 'himachal.gov.in', 'goa.gov.in', 'digitalindia.gov.in'
+        // 28 Indian States
+        'andhra.gov.in', 'ap.gov.in', 'arunachal.gov.in', 'arunachalpradesh.gov.in',
+        'assam.gov.in', 'bihar.gov.in', 'cg.gov.in', 'chhattisgarh.gov.in',
+        'goa.gov.in', 'gujarat.gov.in', 'haryana.gov.in', 'hp.gov.in', 'himachal.gov.in',
+        'jharkhand.gov.in', 'karnataka.gov.in', 'kerala.gov.in', 'mp.gov.in',
+        'maharashtra.gov.in', 'manipur.gov.in', 'meghalaya.gov.in', 'mizoram.gov.in',
+        'nagaland.gov.in', 'odisha.gov.in', 'punjab.gov.in', 'rajasthan.gov.in',
+        'sikkim.gov.in', 'tn.gov.in', 'telangana.gov.in', 'tripura.gov.in',
+        'up.gov.in', 'uk.gov.in', 'uttarakhand.gov.in', 'wb.gov.in',
+        // Union Territories
+        'delhi.gov.in', 'jk.gov.in', 'ladakh.gov.in', 'chandigarh.gov.in',
+        'py.gov.in', 'andaman.gov.in', 'dnh.gov.in', 'lakshadweep.gov.in',
+        // Key National Central Portals & High-Density Departments
+        'digitalindia.gov.in', 'mygov.in', 'india.gov.in', 'uidai.gov.in',
+        'incometax.gov.in', 'gst.gov.in', 'isro.gov.in', 'drdo.gov.in',
+        'passportindia.gov.in', 'epfindia.gov.in', 'sci.gov.in', 'mha.gov.in',
+        'mohfw.gov.in', 'upsc.gov.in', 'cbse.gov.in', 'nvsp.in'
       ];
       for (const h of governanceHubs) {
-        hubFrequency.set(h, (hubFrequency.get(h) || 0) + 50);
+        hubFrequency.set(h, (hubFrequency.get(h) || 0) + 100);
       }
     } else if (cleanRoot === 'gov.pk') {
-      const pkHubs = ['punjab.gov.pk', 'sindh.gov.pk', 'kp.gov.pk', 'balochistan.gov.pk'];
+      const pkHubs = [
+        'punjab.gov.pk', 'sindh.gov.pk', 'kp.gov.pk', 'balochistan.gov.pk',
+        'gilgitbaltistan.gov.pk', 'ajk.gov.pk', 'fbr.gov.pk', 'nadra.gov.pk'
+      ];
       for (const h of pkHubs) {
-        hubFrequency.set(h, (hubFrequency.get(h) || 0) + 50);
+        hubFrequency.set(h, (hubFrequency.get(h) || 0) + 100);
       }
     }
 
-    // Pick top child hubs (up to 15 hubs)
-    const topHubs = Array.from(hubFrequency.entries())
+    // Collect all valid child hubs ending in cleanRoot
+    const allFilteredHubs = Array.from(hubFrequency.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([h]) => h)
-      .filter((h) => h.endsWith('.' + cleanRoot))
-      .slice(0, 15);
+      .filter((h) => h.endsWith('.' + cleanRoot));
 
-    if (topHubs.length > 0) {
-      console.log(`[SubdomainRecon] Initiating Recursive Hub Expansion for ${topHubs.length} high-yield hubs under ${cleanRoot}:`, topHubs);
+    // Dynamic rotation: Process up to 40 hubs per cycle, rotating by cycle offset
+    // This guarantees continuous cycles (Cycle #2, #3, #4...) explore fresh states & departments
+    const batchHubCount = 40;
+    const hubOffset = allFilteredHubs.length > 0 ? ((cycle - 1) * 20) % allFilteredHubs.length : 0;
+    let targetHubs = allFilteredHubs.slice(hubOffset, hubOffset + batchHubCount);
+    if (targetHubs.length < batchHubCount && allFilteredHubs.length > batchHubCount) {
+      targetHubs = targetHubs.concat(allFilteredHubs.slice(0, batchHubCount - targetHubs.length));
+    }
 
-      await Promise.allSettled(
-        topHubs.map(async (hub) => {
-          try {
-            const [subfinderHubSubs, findomainHubSubs] = await Promise.all([
-              runSubfinder(hub, 30000),
-              runFindomain(hub, 30000),
-            ]);
-            for (const s of subfinderHubSubs) addSub(s);
-            for (const s of findomainHubSubs) addSub(s);
-          } catch (err) {
-            console.warn(`[SubdomainRecon] Hub expansion skipped for ${hub}:`, err);
-          }
-        })
-      );
+    if (targetHubs.length > 0) {
+      console.log(`[SubdomainRecon] Initiating Recursive Hub Expansion for ${targetHubs.length} high-yield hubs under ${cleanRoot} (Cycle #${cycle}, offset ${hubOffset}):`, targetHubs);
+
+      // Process in balanced batches of 4 concurrent hubs with 40s generous timeout to avoid dropped responses
+      const concurrency = 4;
+      for (let i = 0; i < targetHubs.length; i += concurrency) {
+        const batch = targetHubs.slice(i, i + concurrency);
+        await Promise.allSettled(
+          batch.map(async (hub) => {
+            try {
+              const [subfinderHubSubs, findomainHubSubs] = await Promise.all([
+                runSubfinder(hub, 40000),
+                runFindomain(hub, 40000),
+              ]);
+              for (const s of subfinderHubSubs) addSub(s);
+              for (const s of findomainHubSubs) addSub(s);
+            } catch (err) {
+              console.warn(`[SubdomainRecon] Hub expansion notice for ${hub}:`, err);
+            }
+          })
+        );
+      }
     }
   };
 

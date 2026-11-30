@@ -52,8 +52,9 @@ export async function runSubfinder(domain: string, timeoutMs: number = 60000): P
     // -all : use all 30+ passive sources
     // -silent : output only discovered subdomains
     // -duc : disable automatic update checks
-    // -t 30 : concurrent goroutines
-    const args = ['-d', cleanDomain, '-all', '-silent', '-duc', '-t', '30'];
+    // -timeout 12 : timeout per source to prevent hanging on stalled endpoints
+    // -t 35 : concurrent goroutines
+    const args = ['-d', cleanDomain, '-all', '-silent', '-duc', '-timeout', '12', '-t', '35'];
 
     const childEnv = {
       ...process.env,
