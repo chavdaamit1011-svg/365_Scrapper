@@ -51,10 +51,7 @@ export const CrawlerControlBar: React.FC<CrawlerControlBarProps> = ({
 
     const pad2 = (n: number) => n.toString().padStart(2, '0');
 
-    if (hours > 0) {
-      return `${hours >= 100 ? hours : pad2(hours)}:${pad2(mins)}:${pad2(secs)}`;
-    }
-    return `${pad2(mins)}:${pad2(secs)}`;
+    return `${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`;
   };
 
   const getStatusBadge = () => {

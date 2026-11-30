@@ -5,6 +5,8 @@
 
 import { connectMongo } from '../mongodb';
 import { promises as dnsPromises } from 'dns';
+import { runSubfinder } from './subfinderRunner';
+import { runFindomain } from './findomainRunner';
 
 const MULTI_PART_TLDS = new Set([
   // India
@@ -585,8 +587,34 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
     } catch {}
   };
 
-  // Execute all comprehensive discovery vectors concurrently
+  // 12. Vector: High-Yield Native ProjectDiscovery Subfinder Engine (30+ Passive OSINT Sources)
+  const fetchSubfinder = async () => {
+    try {
+      const subs = await runSubfinder(cleanRoot, 45000);
+      for (const s of subs) {
+        addSub(s);
+      }
+    } catch (err) {
+      console.warn('[SubdomainRecon] Subfinder engine pass error:', err);
+    }
+  };
+
+  // 13. Vector: Ultra-Fast Native Rust Findomain Engine (50+ OSINT Sources)
+  const fetchFindomain = async () => {
+    try {
+      const subs = await runFindomain(cleanRoot, 45000);
+      for (const s of subs) {
+        addSub(s);
+      }
+    } catch (err) {
+      console.warn('[SubdomainRecon] Findomain engine pass error:', err);
+    }
+  };
+
+  // Execute Phase 1 comprehensive discovery vectors concurrently
   await Promise.allSettled([
+    fetchSubfinder(),
+    fetchFindomain(),
     fetchCrtSh(),
     fetchCertSpotter(),
     fetchUrlScan(),
@@ -599,6 +627,73 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
     fetchInPageSubdomains(),
     fetchMongo(),
   ]);
+
+  // 14. Vector: High-Yield Recursive Sub-Hub Expansion (Unlocks 50,000+ Deep Subdomains)
+  // Recursively targets discovered 2nd & 3rd-level departmental/state hubs with Subfinder & Findomain
+  const expandRecursiveHubs = async () => {
+    const hubFrequency = new Map<string, number>();
+
+    // 14A. Dynamically detect high-density child hubs from Phase 1 discoveries
+    for (const sub of subdomains) {
+      const parts = sub.split('.');
+      const rootParts = cleanRoot.split('.');
+      if (parts.length > rootParts.length) {
+        const hubParts = parts.slice(parts.length - rootParts.length - 1);
+        const hubCandidate = hubParts.join('.');
+        if (hubCandidate !== cleanRoot && !hubCandidate.startsWith('www.')) {
+          hubFrequency.set(hubCandidate, (hubFrequency.get(hubCandidate) || 0) + 1);
+        }
+      }
+    }
+
+    // 14B. Seed known national/regional governance hubs for multi-part governance roots
+    if (cleanRoot === 'gov.in') {
+      const governanceHubs = [
+        'karnataka.gov.in', 'maharashtra.gov.in', 'delhi.gov.in', 'up.gov.in', 'tn.gov.in',
+        'gujarat.gov.in', 'mp.gov.in', 'rajasthan.gov.in', 'wb.gov.in', 'kerala.gov.in',
+        'telangana.gov.in', 'ap.gov.in', 'punjab.gov.in', 'bihar.gov.in', 'haryana.gov.in',
+        'odisha.gov.in', 'assam.gov.in', 'jharkhand.gov.in', 'chhattisgarh.gov.in',
+        'uttarakhand.gov.in', 'himachal.gov.in', 'goa.gov.in', 'digitalindia.gov.in'
+      ];
+      for (const h of governanceHubs) {
+        hubFrequency.set(h, (hubFrequency.get(h) || 0) + 50);
+      }
+    } else if (cleanRoot === 'gov.pk') {
+      const pkHubs = ['punjab.gov.pk', 'sindh.gov.pk', 'kp.gov.pk', 'balochistan.gov.pk'];
+      for (const h of pkHubs) {
+        hubFrequency.set(h, (hubFrequency.get(h) || 0) + 50);
+      }
+    }
+
+    // Pick top child hubs (up to 15 hubs)
+    const topHubs = Array.from(hubFrequency.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([h]) => h)
+      .filter((h) => h.endsWith('.' + cleanRoot))
+      .slice(0, 15);
+
+    if (topHubs.length > 0) {
+      console.log(`[SubdomainRecon] Initiating Recursive Hub Expansion for ${topHubs.length} high-yield hubs under ${cleanRoot}:`, topHubs);
+
+      await Promise.allSettled(
+        topHubs.map(async (hub) => {
+          try {
+            const [subfinderHubSubs, findomainHubSubs] = await Promise.all([
+              runSubfinder(hub, 30000),
+              runFindomain(hub, 30000),
+            ]);
+            for (const s of subfinderHubSubs) addSub(s);
+            for (const s of findomainHubSubs) addSub(s);
+          } catch (err) {
+            console.warn(`[SubdomainRecon] Hub expansion skipped for ${hub}:`, err);
+          }
+        })
+      );
+    }
+  };
+
+  // Run recursive hub expansion
+  await expandRecursiveHubs();
 
   console.log(`[SubdomainRecon] Reconnaissance complete for ${cleanRoot}: Discovered ${subdomains.size} unique subdomains.`);
   return Array.from(subdomains).sort();

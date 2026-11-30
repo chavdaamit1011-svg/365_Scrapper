@@ -366,43 +366,50 @@ export async function crawlDomain(
     } catch {}
   }
 
-  // Also queue homepages and contact pages of candidate subdomains for this cycle!
-  const cycleSubCandidates = Array.from(allSubdomains).slice(0, 30);
+  // Rotate candidate subdomains dynamically across cycles so all thousands of discovered subdomains get crawled
+  const allSubsArray = Array.from(allSubdomains);
+  const batchSize = 30;
+  const cycleOffset = allSubsArray.length > 0 ? ((currentCycleNum - 1) * batchSize) % allSubsArray.length : 0;
+  let cycleSubCandidates = allSubsArray.slice(cycleOffset, cycleOffset + batchSize);
+  if (cycleSubCandidates.length < batchSize && allSubsArray.length > batchSize) {
+    cycleSubCandidates = cycleSubCandidates.concat(allSubsArray.slice(0, batchSize - cycleSubCandidates.length));
+  }
+
   for (const sub of cycleSubCandidates) {
     enqueueUrl(`https://${sub}`, 95, 1);
     enqueueUrl(`https://${sub}/contact`, 115, 1);
   }
 
-  let pagesCrawled = visitedRecords.length;
+  let pagesCrawledThisCycle = 0;
 
-    while (queue.length > 0 && pagesCrawled < maxPages) {
-      // Sort queue by priority descending
-      queue.sort((a, b) => b.priority - a.priority);
-      const current = queue.shift()!;
+  while (queue.length > 0 && pagesCrawledThisCycle < maxPages) {
+    // Sort queue by priority descending
+    queue.sort((a, b) => b.priority - a.priority);
+    const current = queue.shift()!;
 
-      if (visitedUrls.has(current.url)) continue;
-      visitedUrls.add(current.url);
+    if (visitedUrls.has(current.url)) continue;
+    visitedUrls.add(current.url);
 
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
 
-      console.log(`[CrawlerEngine] Crawling page [${pagesCrawled + 1}/${maxPages}]: ${current.url}`);
-      const pageRes = await fetchUniversal(current.url, timeoutMs);
+    console.log(`[CrawlerEngine] Crawling page [Cycle #${currentCycleNum} - ${pagesCrawledThisCycle + 1}/${maxPages}]: ${current.url}`);
+    const pageRes = await fetchUniversal(current.url, timeoutMs);
 
-      if (!pageRes.ok || !pageRes.html) {
-        visitedRecords.push({
-          url: current.url,
-          title: pageRes.errorTitle || 'Page Inaccessible',
-          statusCode: pageRes.status,
-          depth: current.depth,
-          errorCode: pageRes.errorCode,
-          timestamp: new Date().toISOString(),
-        });
-        continue;
-      }
+    if (!pageRes.ok || !pageRes.html) {
+      visitedRecords.push({
+        url: current.url,
+        title: pageRes.errorTitle || 'Page Inaccessible',
+        statusCode: pageRes.status,
+        depth: current.depth,
+        errorCode: pageRes.errorCode,
+        timestamp: new Date().toISOString(),
+      });
+      continue;
+    }
 
-      pagesCrawled++;
+    pagesCrawledThisCycle++;
       const pageIntel = classifySite(pageRes.html, startingHost);
 
       visitedRecords.push({
@@ -465,7 +472,8 @@ export async function crawlDomain(
       }
 
       if (options.onProgress) {
-        options.onProgress(pagesCrawled, allSubdomains.size, allEmails.size);
+        const livePagesCount = visitedRecords.filter((p) => p.statusCode >= 200 && p.statusCode < 400).length;
+        options.onProgress(livePagesCount, allSubdomains.size, allEmails.size);
       }
     }
 
