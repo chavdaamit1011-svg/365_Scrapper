@@ -74,8 +74,6 @@ export async function POST(req: NextRequest) {
         maskedEmail: otpResult.maskedEmail,
         expirySeconds: 60,
         expiresAt: otpResult.expiresAt,
-        // In local dev/testing without SMTP, preview is included so tester is never blocked
-        devPreviewOtp: emailResult.preview ? otpResult.code : undefined,
       },
     });
   } catch (error: any) {

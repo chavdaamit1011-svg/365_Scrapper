@@ -249,6 +249,10 @@ export const db = {
   }): Promise<{ user?: UserSummary; error?: string }> {
     const users = this.getUsers();
 
+    if (users.length >= 2) {
+      return { error: 'Maximum limit of 2 operator accounts reached. Delete the secondary user first to create a new one.' };
+    }
+
     if (this.findByUsername(data.username)) {
       return { error: `Username "${data.username}" is already taken.` };
     }

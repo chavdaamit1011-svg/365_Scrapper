@@ -13,7 +13,6 @@ interface LoginFormProps {
     email: string;
     maskedEmail: string;
     expirySeconds: number;
-    devPreviewOtp?: string;
   }) => void;
 }
 

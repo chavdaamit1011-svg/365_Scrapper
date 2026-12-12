@@ -8,7 +8,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Radar } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { LoginForm } from '@/features/auth/components/LoginForm';
-import { RegisterForm } from '@/features/auth/components/RegisterForm';
 import { OtpVerification } from '@/features/auth/components/OtpVerification';
 import { IpStreamBackground } from '@/components/network/IpStreamBackground';
 import { UserSummary } from '@/types';
@@ -41,14 +40,12 @@ export default function LoginPage() {
     };
   }, [router]);
 
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [authData, setAuthData] = useState<{
     userId: string;
     email: string;
     maskedEmail: string;
     expirySeconds: number;
-    devPreviewOtp?: string;
   } | null>(null);
 
   const handleLoginSuccess = (data: {
@@ -56,7 +53,6 @@ export default function LoginPage() {
     email: string;
     maskedEmail: string;
     expirySeconds: number;
-    devPreviewOtp?: string;
   }) => {
     setAuthData(data);
     setStep('otp');
@@ -124,61 +120,16 @@ export default function LoginPage() {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
               >
-                <div style={{ display: 'flex', gap: '6px', marginBottom: '18px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('login')}
-                    style={{
-                      flex: 1,
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '13px',
-                      fontWeight: authMode === 'login' ? 700 : 500,
-                      background: authMode === 'login' ? '#ffffff' : 'transparent',
-                      color: authMode === 'login' ? '#0284c7' : 'var(--text-muted)',
-                      boxShadow: authMode === 'login' ? '0 1px 4px rgba(0,0,0,0.06)' : 'none',
-                    }}
-                  >
-                    Sign In
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('register')}
-                    style={{
-                      flex: 1,
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '13px',
-                      fontWeight: authMode === 'register' ? 700 : 500,
-                      background: authMode === 'register' ? '#ffffff' : 'transparent',
-                      color: authMode === 'register' ? '#0284c7' : 'var(--text-muted)',
-                      boxShadow: authMode === 'register' ? '0 1px 4px rgba(0,0,0,0.06)' : 'none',
-                    }}
-                  >
-                    Create Account
-                  </button>
-                </div>
-
-                <div style={{ marginBottom: '16px' }}>
+                <div style={{ marginBottom: '18px' }}>
                   <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
-                    {authMode === 'login' ? 'Operator Authorization' : 'Create Operator Account'}
+                    Operator Authorization
                   </h2>
                   <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    {authMode === 'login'
-                      ? 'Enter authorized username or phone number to sign in'
-                      : 'Register a new account with isolated workspace & data'}
+                    Enter authorized username or phone number to sign in
                   </p>
                 </div>
 
-                {authMode === 'login' ? (
-                  <LoginForm onSuccess={handleLoginSuccess} />
-                ) : (
-                  <RegisterForm onSuccess={handleLoginSuccess} />
-                )}
+                <LoginForm onSuccess={handleLoginSuccess} />
               </motion.div>
             ) : (
               <motion.div
@@ -193,7 +144,6 @@ export default function LoginPage() {
                     email={authData.email}
                     maskedEmail={authData.maskedEmail}
                     initialExpirySeconds={authData.expirySeconds}
-                    devPreviewOtp={authData.devPreviewOtp}
                     onSuccess={handleOtpSuccess}
                     onBack={() => setStep('credentials')}
                   />

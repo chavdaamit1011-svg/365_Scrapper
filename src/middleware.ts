@@ -6,7 +6,6 @@ const PUBLIC_API_PREFIXES = [
   '/api/auth/login',
   '/api/auth/verify-otp',
   '/api/auth/resend-otp',
-  '/api/auth/register',
   '/api/auth/logout',
   '/api/auth/me',
 ];

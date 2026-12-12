@@ -598,7 +598,7 @@ export default function DashboardPage() {
                     Authorized System Operators (IAM)
                   </h2>
                   <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '4px', margin: 0 }}>
-                    Manage operator credentials and permissions for The Scrapper engine.
+                    Manage operator credentials and permissions ({users.length}/2 accounts active).
                   </p>
                 </div>
 
@@ -606,10 +606,11 @@ export default function DashboardPage() {
                   <Button
                     variant="primary"
                     size="md"
+                    disabled={users.length >= 2}
                     onClick={() => setIsCreateModalOpen(true)}
                     leftIcon={<UserPlus size={15} />}
                   >
-                    + Create New User
+                    {users.length >= 2 ? 'Max 2 Users Reached' : '+ Create New User'}
                   </Button>
                 )}
               </div>

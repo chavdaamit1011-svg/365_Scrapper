@@ -12,7 +12,6 @@ interface OtpVerificationProps {
   email: string;
   maskedEmail: string;
   initialExpirySeconds?: number;
-  devPreviewOtp?: string;
   onSuccess: (user: UserSummary) => void;
   onBack: () => void;
 }
@@ -21,7 +20,6 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
   email,
   maskedEmail,
   initialExpirySeconds = 60,
-  devPreviewOtp,
   onSuccess,
   onBack,
 }) => {
@@ -31,7 +29,6 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
   const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  const [activePreview, setActivePreview] = useState<string | undefined>(devPreviewOtp);
 
   // 60-Second Countdown Timer
   useEffect(() => {
@@ -123,9 +120,6 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
       // Reset timer to 60 seconds
       setSecondsLeft(60);
       setOtp('');
-      if (json.data?.devPreviewOtp) {
-        setActivePreview(json.data.devPreviewOtp);
-      }
       setInfoMessage('A fresh 60-second OTP has been sent to your email!');
     } catch (err: any) {
       setError('Could not resend OTP. Check your internet connection.');
@@ -187,51 +181,6 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
           We sent a 6-digit one-time code to <strong>{maskedEmail}</strong>
         </p>
       </div>
-
-      {/* Dev Preview Helper Box (Instant Testing Friendly) */}
-      {activePreview && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          style={{
-            background: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)',
-            border: '1px dashed #86efac',
-            borderRadius: '12px',
-            padding: '10px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', textAlign: 'left' }}>
-            <CheckCircle2 size={16} color="#16a34a" />
-            <div>
-              <span style={{ fontSize: '11px', fontWeight: 600, color: '#166534' }}>
-                Quick Test Code (Dev Preview):
-              </span>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: '#14532d', letterSpacing: '2px' }}>
-                {activePreview}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleOtpChange(activePreview)}
-            className="spatial-btn-secondary"
-            style={{
-              padding: '6px 12px',
-              fontSize: '11px',
-              fontWeight: 700,
-              borderRadius: '6px',
-              background: '#ffffff',
-              border: '1px solid #86efac',
-              cursor: 'pointer',
-            }}
-          >
-            Auto Fill
-          </button>
-        </motion.div>
-      )}
 
       {/* 6-Digit PIN Boxes */}
       <OtpInput value={otp} onChange={handleOtpChange} disabled={isExpired || isVerifying} />

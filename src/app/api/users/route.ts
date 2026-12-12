@@ -59,6 +59,17 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    const existingUsers = await db.getAllSummariesAsync();
+    if (existingUsers.length >= 2) {
+      return NextResponse.json<ApiResponse>(
+        {
+          success: false,
+          message: 'Maximum limit of 2 operator accounts reached. Delete the secondary user first to create a new one.',
+        },
+        { status: 403 }
+      );
+    }
     const body = await req.json();
     const { username, phoneNumber, email, password, role } = body;
 

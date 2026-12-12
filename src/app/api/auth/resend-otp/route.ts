@@ -40,7 +40,6 @@ export async function POST(req: NextRequest) {
       data: {
         expirySeconds: 60,
         expiresAt: otpResult.expiresAt,
-        devPreviewOtp: emailResult.preview ? otpResult.code : undefined,
       },
     });
   } catch (error: any) {
