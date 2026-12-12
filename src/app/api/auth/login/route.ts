@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
       expirySeconds: 60,
     });
 
+    const challengeToken = signOtpChallenge(user.email, otpResult.code, 60);
     const res = NextResponse.json<ApiResponse>({
       success: true,
       message: `Verification code sent to registered email (${otpResult.maskedEmail}). Valid for 60 seconds.`,
@@ -75,9 +76,9 @@ export async function POST(req: NextRequest) {
         maskedEmail: otpResult.maskedEmail,
         expirySeconds: 60,
         expiresAt: otpResult.expiresAt,
+        otpToken: challengeToken,
       },
     });
-    const challengeToken = signOtpChallenge(user.email, otpResult.code, 60);
     res.cookies.set(OTP_CHALLENGE_COOKIE, challengeToken, {
       httpOnly: true,
       sameSite: 'lax',

@@ -46,6 +46,7 @@ export default function LoginPage() {
     email: string;
     maskedEmail: string;
     expirySeconds: number;
+    otpToken?: string;
   } | null>(null);
 
   const handleLoginSuccess = (data: {
@@ -53,6 +54,7 @@ export default function LoginPage() {
     email: string;
     maskedEmail: string;
     expirySeconds: number;
+    otpToken?: string;
   }) => {
     setAuthData(data);
     setStep('otp');
@@ -144,6 +146,7 @@ export default function LoginPage() {
                     email={authData.email}
                     maskedEmail={authData.maskedEmail}
                     initialExpirySeconds={authData.expirySeconds}
+                    initialOtpToken={authData.otpToken}
                     onSuccess={handleOtpSuccess}
                     onBack={() => setStep('credentials')}
                   />

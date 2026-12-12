@@ -7,7 +7,7 @@ import { ApiResponse } from '@/types';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { email, otp } = body;
+    const { email, otp, otpToken } = body;
 
     if (!email || !otp) {
       return NextResponse.json<ApiResponse>(
@@ -19,12 +19,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify OTP against 60-second validity window (MongoDB + in-memory/file store + signed challenge cookie fallback)
+    // Verify OTP against 60-second validity window (MongoDB + in-memory/file store + signed challenge token/cookie)
     let verifyResult = await verifySubmittedOtpMongo(email, otp);
 
     if (!verifyResult.success) {
-      const challengeCookie = req.cookies.get(OTP_CHALLENGE_COOKIE)?.value;
-      const challengeCheck = verifyOtpChallenge(challengeCookie, email, otp);
+      const challengeToken = otpToken || req.cookies.get(OTP_CHALLENGE_COOKIE)?.value;
+      const challengeCheck = verifyOtpChallenge(challengeToken, email, otp);
       if (challengeCheck.valid) {
         verifyResult = { success: true, message: 'OTP verified successfully.' };
       } else if (challengeCheck.expired) {

@@ -12,6 +12,7 @@ interface OtpVerificationProps {
   email: string;
   maskedEmail: string;
   initialExpirySeconds?: number;
+  initialOtpToken?: string;
   onSuccess: (user: UserSummary) => void;
   onBack: () => void;
 }
@@ -20,10 +21,12 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
   email,
   maskedEmail,
   initialExpirySeconds = 60,
+  initialOtpToken,
   onSuccess,
   onBack,
 }) => {
   const [otp, setOtp] = useState('');
+  const [otpToken, setOtpToken] = useState<string | undefined>(initialOtpToken);
   const [secondsLeft, setSecondsLeft] = useState(initialExpirySeconds);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
@@ -72,7 +75,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ email, otp: code }),
+        body: JSON.stringify({ email, otp: code, otpToken }),
       });
 
       const json = await res.json();
@@ -125,6 +128,9 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
       // Reset timer to 60 seconds
       setSecondsLeft(60);
       setOtp('');
+      if (json.data?.otpToken) {
+        setOtpToken(json.data.otpToken);
+      }
       setInfoMessage('A fresh 60-second OTP has been sent to your email!');
     } catch (err: any) {
       setError('Could not resend OTP. Check your internet connection.');
