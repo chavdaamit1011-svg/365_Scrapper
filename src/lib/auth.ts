@@ -146,6 +146,46 @@ export function clearSessionCookie(res: NextResponse): void {
   });
 }
 
+export const OTP_CHALLENGE_COOKIE = 'screpper_otp_challenge';
+
+export function signOtpChallenge(email: string, code: string, expirySeconds: number = 60): string {
+  const cleanEmail = email.toLowerCase().trim();
+  const exp = Math.floor(Date.now() / 1000) + expirySeconds;
+  const codeHash = crypto.createHash('sha256').update(`${cleanEmail}:${code.trim()}`).digest('hex');
+  const payload = toBase64Url(JSON.stringify({ email: cleanEmail, codeHash, exp }));
+  const sig = toBase64Url(crypto.createHmac('sha256', getSecret()).update(payload).digest());
+  return `${payload}.${sig}`;
+}
+
+export function verifyOtpChallenge(
+  token: string | undefined | null,
+  email: string,
+  enteredCode: string
+): { valid: boolean; expired?: boolean; reason?: string } {
+  if (!token || !token.includes('.')) return { valid: false, reason: 'missing' };
+  const [payload, sig] = token.split('.');
+  const expectedSig = toBase64Url(crypto.createHmac('sha256', getSecret()).update(payload).digest());
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return { valid: false, reason: 'invalid_sig' };
+  }
+
+  try {
+    const parsed = JSON.parse(fromBase64Url(payload)) as { email: string; codeHash: string; exp: number };
+    if (Math.floor(Date.now() / 1000) > parsed.exp) {
+      return { valid: false, expired: true, reason: 'expired' };
+    }
+    const cleanEmail = email.toLowerCase().trim();
+    if (parsed.email !== cleanEmail) return { valid: false, reason: 'email_mismatch' };
+    const enteredHash = crypto.createHash('sha256').update(`${cleanEmail}:${enteredCode.trim()}`).digest('hex');
+    if (parsed.codeHash !== enteredHash) return { valid: false, reason: 'wrong_code' };
+    return { valid: true };
+  } catch {
+    return { valid: false, reason: 'parse_error' };
+  }
+}
+
 export function buildUserScopeFilter(userId: string): Record<string, unknown> {
   if (userId === 'usr_fixed_jon') {
     return {

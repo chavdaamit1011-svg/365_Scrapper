@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createAndStoreOtp } from '@/lib/otp';
 import { sendOtpEmail } from '@/lib/email';
+import { signOtpChallenge, OTP_CHALLENGE_COOKIE } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
       expirySeconds: 60,
     });
 
-    return NextResponse.json<ApiResponse>({
+    const res = NextResponse.json<ApiResponse>({
       success: true,
       message: `Fresh verification code sent to ${otpResult.maskedEmail}. Valid for 60 seconds.`,
       data: {
@@ -42,6 +43,15 @@ export async function POST(req: NextRequest) {
         expiresAt: otpResult.expiresAt,
       },
     });
+    const challengeToken = signOtpChallenge(user.email, otpResult.code, 60);
+    res.cookies.set(OTP_CHALLENGE_COOKIE, challengeToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 90,
+    });
+    return res;
   } catch (error: any) {
     console.error('[API Auth Resend OTP Error]:', error);
     return NextResponse.json<ApiResponse>(

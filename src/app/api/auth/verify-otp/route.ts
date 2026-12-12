@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { verifySubmittedOtp } from '@/lib/otp';
-import { signSessionToken, setSessionCookie } from '@/lib/auth';
+import { signSessionToken, setSessionCookie, verifyOtpChallenge, OTP_CHALLENGE_COOKIE } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -19,8 +19,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify OTP against 60-second validity window
-    const verifyResult = verifySubmittedOtp(email, otp);
+    // Verify OTP against 60-second validity window (in-memory/file store + signed challenge cookie fallback)
+    let verifyResult = verifySubmittedOtp(email, otp);
+
+    if (!verifyResult.success) {
+      const challengeCookie = req.cookies.get(OTP_CHALLENGE_COOKIE)?.value;
+      const challengeCheck = verifyOtpChallenge(challengeCookie, email, otp);
+      if (challengeCheck.valid) {
+        verifyResult = { success: true, message: 'OTP verified successfully.' };
+      } else if (challengeCheck.expired) {
+        verifyResult = {
+          success: false,
+          isExpired: true,
+          message: 'OTP has expired (60-second validity ended). Please request a new one.',
+        };
+      } else if (challengeCheck.reason === 'wrong_code') {
+        verifyResult = {
+          success: false,
+          message: 'Invalid OTP code. Please check your email and try again.',
+        };
+      }
+    }
 
     if (!verifyResult.success) {
       return NextResponse.json<ApiResponse>(
@@ -66,6 +85,13 @@ export async function POST(req: NextRequest) {
       },
     });
     setSessionCookie(response, token);
+    response.cookies.set(OTP_CHALLENGE_COOKIE, '', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 0,
+    });
     return response;
   } catch (error: any) {
     console.error('[API Auth Verify OTP Error]:', error);
