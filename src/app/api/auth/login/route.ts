@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, comparePassword } from '@/lib/db';
-import { createAndStoreOtp } from '@/lib/otp';
+import { createAndStoreOtpMongo } from '@/lib/otp';
 import { sendOtpEmail } from '@/lib/email';
 import { signOtpChallenge, OTP_CHALLENGE_COOKIE } from '@/lib/auth';
 import { ApiResponse } from '@/types';
@@ -55,8 +55,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generate 6-digit OTP strictly valid for 60 seconds
-    const otpResult = createAndStoreOtp(user.id, user.email, 60);
+    // Generate 6-digit OTP strictly valid for 60 seconds (stored in MongoDB + memory + signed cookie)
+    const otpResult = await createAndStoreOtpMongo(user.id, user.email, 60);
 
     // Send OTP to registered email
     const emailResult = await sendOtpEmail({

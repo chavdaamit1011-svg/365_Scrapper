@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Mail, Clock, RefreshCw, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { OtpInput } from '@/components/ui/OtpInput';
@@ -29,6 +29,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
   const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const isVerifyingRef = useRef(false);
 
   // 60-Second Countdown Timer
   useEffect(() => {
@@ -49,7 +50,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
 
   // Handle Verify API
   const handleVerify = async (codeToVerify?: string) => {
-    if (isVerifying) return;
+    if (isVerifyingRef.current || isVerifying) return;
     const code = codeToVerify || otp;
     if (code.length < 6) {
       setError('Please enter the full 6-digit OTP code.');
@@ -61,6 +62,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
       return;
     }
 
+    isVerifyingRef.current = true;
     setError(null);
     setInfoMessage(null);
     setIsVerifying(true);
@@ -69,6 +71,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ email, otp: code }),
       });
 
@@ -85,6 +88,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
     } catch (err: any) {
       setError('Verification service unavailable. Please try again.');
     } finally {
+      isVerifyingRef.current = false;
       setIsVerifying(false);
     }
   };

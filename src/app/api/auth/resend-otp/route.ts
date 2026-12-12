@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { createAndStoreOtp } from '@/lib/otp';
+import { createAndStoreOtpMongo } from '@/lib/otp';
 import { sendOtpEmail } from '@/lib/email';
 import { signOtpChallenge, OTP_CHALLENGE_COOKIE } from '@/lib/auth';
 import { ApiResponse } from '@/types';
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Generate fresh OTP with strict 60s validity
-    const otpResult = createAndStoreOtp(user.id, user.email, 60);
+    const otpResult = await createAndStoreOtpMongo(user.id, user.email, 60);
 
     const emailResult = await sendOtpEmail({
       to: user.email,

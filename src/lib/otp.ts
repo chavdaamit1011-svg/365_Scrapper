@@ -14,6 +14,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { OtpRecord } from '@/types';
+import { connectMongo } from './mongodb';
 
 const OTP_CACHE_FILE = path.join(os.tmpdir(), 'the-screpper-otp-cache.json');
 
@@ -201,5 +202,94 @@ export function getOtpRemainingSeconds(email: string): number {
   }
 
   return Math.ceil(diffMs / 1000);
+}
+
+/**
+ * MongoDB-backed OTP storage (shared across all workers, processes, and restarts)
+ */
+export async function createAndStoreOtpMongo(
+  userId: string,
+  email: string,
+  expirySeconds: number = DEFAULT_OTP_EXPIRY_SECONDS
+): Promise<GenerateOtpResult> {
+  const res = createAndStoreOtp(userId, email, expirySeconds);
+  const cleanEmail = email.toLowerCase().trim();
+  const now = Date.now();
+  try {
+    const conn = await connectMongo();
+    if (conn?.connection?.db) {
+      await conn.connection.db.collection('otp_records').updateOne(
+        { email: cleanEmail },
+        {
+          $set: {
+            email: cleanEmail,
+            userId,
+            code: res.code,
+            createdAt: now,
+            expiresAt: res.expiresAt,
+            attempts: 0,
+            verified: false,
+          },
+        },
+        { upsert: true }
+      );
+    }
+  } catch (err: any) {
+    console.warn('[OTP] Mongo store warning:', err?.message || err);
+  }
+  return res;
+}
+
+/**
+ * MongoDB-backed OTP verification with in-memory fallback
+ */
+export async function verifySubmittedOtpMongo(
+  email: string,
+  enteredCode: string
+): Promise<VerifyOtpResult> {
+  const cleanEmail = email.toLowerCase().trim();
+  const cleanCode = enteredCode.trim();
+
+  try {
+    const conn = await connectMongo();
+    if (conn?.connection?.db) {
+      const coll = conn.connection.db.collection('otp_records');
+      const doc = await coll.findOne({ email: cleanEmail });
+      if (doc) {
+        const now = Date.now();
+        if (now > Number(doc.expiresAt)) {
+          await coll.deleteOne({ email: cleanEmail });
+          return {
+            success: false,
+            isExpired: true,
+            message: 'OTP has expired (60-second validity ended). Please request a new one.',
+          };
+        }
+        if (Number(doc.attempts || 0) >= 5) {
+          await coll.deleteOne({ email: cleanEmail });
+          return {
+            success: false,
+            message: 'Too many incorrect attempts. Please request a new OTP.',
+          };
+        }
+        if (String(doc.code) !== cleanCode) {
+          const nextAttempts = Number(doc.attempts || 0) + 1;
+          await coll.updateOne({ email: cleanEmail }, { $set: { attempts: nextAttempts } });
+          return {
+            success: false,
+            message: `Invalid OTP code. ${5 - nextAttempts} attempts remaining.`,
+          };
+        }
+        await coll.deleteOne({ email: cleanEmail });
+        otpStore.delete(cleanEmail);
+        syncSaveOtpStore();
+        return { success: true, message: 'OTP verified successfully.' };
+      }
+    }
+  } catch (err: any) {
+    console.warn('[OTP] Mongo verify warning:', err?.message || err);
+  }
+
+  return verifySubmittedOtp(email, enteredCode);
 }
 

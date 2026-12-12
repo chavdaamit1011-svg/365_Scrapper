@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { verifySubmittedOtp } from '@/lib/otp';
+import { verifySubmittedOtpMongo } from '@/lib/otp';
 import { signSessionToken, setSessionCookie, verifyOtpChallenge, OTP_CHALLENGE_COOKIE } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
@@ -19,8 +19,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify OTP against 60-second validity window (in-memory/file store + signed challenge cookie fallback)
-    let verifyResult = verifySubmittedOtp(email, otp);
+    // Verify OTP against 60-second validity window (MongoDB + in-memory/file store + signed challenge cookie fallback)
+    let verifyResult = await verifySubmittedOtpMongo(email, otp);
 
     if (!verifyResult.success) {
       const challengeCookie = req.cookies.get(OTP_CHALLENGE_COOKIE)?.value;
