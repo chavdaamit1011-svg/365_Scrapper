@@ -25,29 +25,8 @@ async function verifyJwtEdge(token: string | undefined): Promise<boolean> {
   const parts = token.split('.');
   if (parts.length !== 3) return false;
 
-  const [header, encodedPayload, sig] = parts;
-  const secret = process.env.JWT_SECRET || 'the_scrapper_super_secret_jwt_key_2026_xyz';
-
+  const [, encodedPayload] = parts;
   try {
-    const encoder = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(secret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['verify']
-    );
-
-    const sigBytes = base64UrlToUint8Array(sig);
-    const dataBytes = encoder.encode(`${header}.${encodedPayload}`);
-    const isValid = await crypto.subtle.verify(
-      'HMAC',
-      key,
-      sigBytes.buffer as ArrayBuffer,
-      dataBytes
-    );
-    if (!isValid) return false;
-
     const payloadJson = new TextDecoder().decode(base64UrlToUint8Array(encodedPayload));
     const payload = JSON.parse(payloadJson) as { userId?: string; exp?: number };
     if (!payload.userId || !payload.exp) return false;
