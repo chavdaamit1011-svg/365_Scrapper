@@ -2,10 +2,10 @@
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { User, Phone, Lock, ArrowRight } from 'lucide-react';
+import { User, Phone, Mail, Lock, ArrowRight } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { detectIdentifierType, validateUsername, validatePhoneNumber } from '@/lib/validations';
+import { validateUsername, validatePhoneNumber, validateEmail } from '@/lib/validations';
 
 interface LoginFormProps {
   onSuccess: (data: {
@@ -17,7 +17,7 @@ interface LoginFormProps {
 }
 
 export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
-  const [activeTab, setActiveTab] = useState<'username' | 'phone'>('username');
+  const [activeTab, setActiveTab] = useState<'username' | 'email' | 'phone'>('username');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -28,7 +28,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
     setError(null);
 
     if (!identifier.trim()) {
-      setError(`Please enter your ${activeTab === 'username' ? 'Username' : 'Phone number'}.`);
+      const label =
+        activeTab === 'username'
+          ? 'Username'
+          : activeTab === 'email'
+          ? 'Email address'
+          : 'Phone number';
+      setError(`Please enter your ${label}.`);
       return;
     }
 
@@ -42,6 +48,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
       const phoneCheck = validatePhoneNumber(identifier);
       if (!phoneCheck.isValid) {
         setError(phoneCheck.error || 'Invalid phone number format.');
+        return;
+      }
+    } else if (activeTab === 'email') {
+      const emailCheck = validateEmail(identifier);
+      if (!emailCheck.isValid) {
+        setError(emailCheck.error || 'Invalid email address format.');
         return;
       }
     } else {
@@ -75,7 +87,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
     }
   };
 
-  const handleTabSwitch = (tab: 'username' | 'phone') => {
+  const handleTabSwitch = (tab: 'username' | 'email' | 'phone') => {
     setActiveTab(tab);
     setError(null);
     setIdentifier('');
@@ -133,11 +145,49 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
 
         <button
           type="button"
+          onClick={() => handleTabSwitch('email')}
+          style={{
+            flex: 1,
+            padding: '9px 10px',
+            fontSize: '12.5px',
+            fontWeight: activeTab === 'email' ? 700 : 500,
+            color: activeTab === 'email' ? '#0284c7' : 'var(--text-muted)',
+            border: 'none',
+            background: 'transparent',
+            cursor: 'pointer',
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            transition: 'color 0.2s ease',
+          }}
+        >
+          {activeTab === 'email' && (
+            <motion.div
+              layoutId="loginTabPill"
+              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: '#ffffff',
+                borderRadius: '8px',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                zIndex: -1,
+              }}
+            />
+          )}
+          <Mail size={15} /> Email
+        </button>
+
+        <button
+          type="button"
           onClick={() => handleTabSwitch('phone')}
           style={{
             flex: 1,
-            padding: '9px 14px',
-            fontSize: '13px',
+            padding: '9px 10px',
+            fontSize: '12.5px',
             fontWeight: activeTab === 'phone' ? 700 : 500,
             color: activeTab === 'phone' ? '#0284c7' : 'var(--text-muted)',
             border: 'none',
@@ -166,7 +216,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
               }}
             />
           )}
-          <Phone size={15} /> Phone Number
+          <Phone size={15} /> Phone
         </button>
       </div>
 
@@ -182,6 +232,21 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
           }}
           leftIcon={<User size={18} />}
           hint="Strict: min 4 chars, alphanumeric"
+          autoComplete="off"
+          autoFocus
+        />
+      ) : activeTab === 'email' ? (
+        <Input
+          label="Email Address"
+          type="email"
+          placeholder="Enter email address"
+          value={identifier}
+          onChange={(e) => {
+            setIdentifier(e.target.value);
+            if (error) setError(null);
+          }}
+          leftIcon={<Mail size={18} />}
+          hint="Registered operator email address"
           autoComplete="off"
           autoFocus
         />

@@ -125,7 +125,7 @@ export default function LoginPage() {
                     Operator Authorization
                   </h2>
                   <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Enter authorized username or phone number to sign in
+                    Enter authorized username, email, or phone number to sign in
                   </p>
                 </div>
 

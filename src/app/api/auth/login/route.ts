@@ -13,20 +13,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json<ApiResponse>(
         {
           success: false,
-          message: 'Username/Phone number and Password are required.',
+          message: 'Username/Email/Phone number and Password are required.',
         },
         { status: 400 }
       );
     }
 
-    // Find user by Username or Phone Number
+    // Find user by Username, Email, or Phone Number
     const user = db.findByIdentifier(identifier);
 
     if (!user) {
       return NextResponse.json<ApiResponse>(
         {
           success: false,
-          message: 'No account found with this Username or Phone number.',
+          message: 'No account found with this Username, Email, or Phone number.',
         },
         { status: 404 }
       );
