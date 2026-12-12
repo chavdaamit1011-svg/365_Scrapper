@@ -9,9 +9,15 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      - key: JWT_SECRET
+        sync: false
       - key: MONGODB_URI
         sync: false
       - key: REDIS_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
         sync: false
       - key: SMTP_USER
         sync: false

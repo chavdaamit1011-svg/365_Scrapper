@@ -22,6 +22,8 @@ export async function sendOtpEmail({
   username,
   expirySeconds = 60,
 }: SendOtpEmailOptions): Promise<{ success: boolean; preview?: string; error?: string }> {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  const brevoApiKey = process.env.BREVO_API_KEY;
   const user = process.env.SMTP_USER || 'reactamit6@gmail.com';
   const pass = process.env.SMTP_PASS || 'qfbrxxdnrdfptnhi';
   const from = process.env.EMAIL_FROM || `"The Scrapper" <${user}>`;
@@ -77,6 +79,62 @@ export async function sendOtpEmail({
     </html>
   `;
 
+  // 1. Prefer HTTPS Email APIs on Cloud (Render Free Tier blocks outbound SMTP ports 25/465/587)
+  if (resendApiKey) {
+    try {
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: process.env.RESEND_FROM || 'The Scrapper <onboarding@resend.dev>',
+          to: [to],
+          subject: `[The Scrapper] ${otp} is your verification code (Expires in 60s)`,
+          html: htmlBody,
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (resendRes.ok) {
+        console.log(`[Email] OTP dispatched via Resend HTTPS API to: ${to}`);
+        return { success: true };
+      }
+      const errText = await resendRes.text();
+      console.warn(`[Email] Resend API error (${resendRes.status}): ${errText}`);
+    } catch (err: any) {
+      console.warn(`[Email] Resend API exception: ${err?.message || err}`);
+    }
+  }
+
+  if (brevoApiKey) {
+    try {
+      const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'The Scrapper', email: user },
+          to: [{ email: to, name: username }],
+          subject: `[The Scrapper] ${otp} is your verification code (Expires in 60s)`,
+          htmlContent: htmlBody,
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (brevoRes.ok) {
+        console.log(`[Email] OTP dispatched via Brevo HTTPS API to: ${to}`);
+        return { success: true };
+      }
+      const errText = await brevoRes.text();
+      console.warn(`[Email] Brevo API error (${brevoRes.status}): ${errText}`);
+    } catch (err: any) {
+      console.warn(`[Email] Brevo API exception: ${err?.message || err}`);
+    }
+  }
+
+  // 2. Fallback: Gmail SMTP (works locally; cloud free tiers may block outbound SMTP)
   try {
     const transporter = nodemailer.createTransport({
       service: 'gmail',
@@ -84,9 +142,9 @@ export async function sendOtpEmail({
         user,
         pass,
       },
-      connectionTimeout: 3500, // 3.5s connect timeout
-      greetingTimeout: 2500,   // 2.5s greeting timeout
-      socketTimeout: 3500,     // 3.5s socket timeout
+      connectionTimeout: 5000,
+      greetingTimeout: 4000,
+      socketTimeout: 5000,
     });
 
     const sendPromise = transporter.sendMail({
@@ -98,7 +156,7 @@ export async function sendOtpEmail({
     });
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('SMTP timeout: network socket or cloud hosting port blocked')), 3800)
+      setTimeout(() => reject(new Error('SMTP timeout: network socket or cloud hosting port blocked')), 5500)
     );
 
     const info: any = await Promise.race([sendPromise, timeoutPromise]);
