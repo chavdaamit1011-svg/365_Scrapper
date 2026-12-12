@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, comparePassword } from '@/lib/db';
-import { createAndStoreOtpMongo } from '@/lib/otp';
-import { sendOtpEmail } from '@/lib/email';
-import { signOtpChallenge, OTP_CHALLENGE_COOKIE } from '@/lib/auth';
+import { signSessionToken, setSessionCookie } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -20,7 +18,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Find user by Username, Email, or Phone Number
+    // Only already-registered users in DB can sign in
     const user = db.findByIdentifier(identifier);
 
     if (!user) {
@@ -55,37 +53,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generate 6-digit OTP strictly valid for 60 seconds (stored in MongoDB + memory + signed cookie)
-    const otpResult = await createAndStoreOtpMongo(user.id, user.email, 60);
+    // Direct Login: Update last login and issue signed session cookie
+    db.updateLastLogin(user.id);
 
-    // Send OTP to registered email
-    const emailResult = await sendOtpEmail({
-      to: user.email,
-      otp: otpResult.code,
+    const userSummary = {
+      id: user.id,
       username: user.username,
-      expirySeconds: 60,
-    });
+      phoneNumber: user.phoneNumber,
+      email: user.email,
+      role: user.role,
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+    };
 
-    const challengeToken = signOtpChallenge(user.email, otpResult.code, 60);
+    const token = signSessionToken(userSummary);
+
     const res = NextResponse.json<ApiResponse>({
       success: true,
-      message: `Verification code sent to registered email (${otpResult.maskedEmail}). Valid for 60 seconds.`,
+      message: 'Authentication successful. Welcome to The Scrapper!',
       data: {
-        userId: user.id,
-        email: user.email,
-        maskedEmail: otpResult.maskedEmail,
-        expirySeconds: 60,
-        expiresAt: otpResult.expiresAt,
-        otpToken: challengeToken,
+        user: userSummary,
+        token,
       },
     });
-    res.cookies.set(OTP_CHALLENGE_COOKIE, challengeToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 90,
-    });
+    setSessionCookie(res, token, req);
     return res;
   } catch (error: any) {
     console.error('[API Auth Login Error]:', error);
@@ -99,4 +90,3 @@ export async function POST(req: NextRequest) {
     );
   }
 }
-

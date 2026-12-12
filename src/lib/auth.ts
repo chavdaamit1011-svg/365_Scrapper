@@ -126,21 +126,31 @@ export async function getAuthUser(req?: NextRequest | Request): Promise<UserSumm
   };
 }
 
-export function setSessionCookie(res: NextResponse, token: string): void {
+function isHttpsRequest(req?: NextRequest | Request): boolean {
+  if (!req) return process.env.NODE_ENV === 'production';
+  const proto = req.headers.get('x-forwarded-proto');
+  if (proto) return proto.split(',')[0].trim() === 'https';
+  if ('nextUrl' in req && req.nextUrl?.protocol) {
+    return req.nextUrl.protocol === 'https:';
+  }
+  return req.url.startsWith('https://');
+}
+
+export function setSessionCookie(res: NextResponse, token: string, req?: NextRequest | Request): void {
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(req),
     path: '/',
     maxAge: SESSION_TTL_SECONDS,
   });
 }
 
-export function clearSessionCookie(res: NextResponse): void {
+export function clearSessionCookie(res: NextResponse, req?: NextRequest | Request): void {
   res.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(req),
     path: '/',
     maxAge: 0,
   });

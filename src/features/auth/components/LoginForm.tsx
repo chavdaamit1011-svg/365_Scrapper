@@ -6,25 +6,23 @@ import { User, Lock, ArrowRight } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { validateUsername, validatePhoneNumber, validateEmail } from '@/lib/validations';
+import { saveClientSession } from '@/lib/session';
+import { UserSummary } from '@/types';
 
 interface LoginFormProps {
-  onSuccess: (data: {
-    userId: string;
-    email: string;
-    maskedEmail: string;
-    expirySeconds: number;
-    otpToken?: string;
-  }) => void;
+  onSuccess: (user: UserSummary) => void;
 }
 
 export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || isSignedIn) return;
     setError(null);
 
     const trimmed = identifier.trim();
@@ -64,17 +62,20 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ identifier: trimmed, password }),
       });
 
       const json = await res.json();
 
-      if (!res.ok || !json.success) {
+      if (!res.ok || !json.success || !json.data?.user) {
         setError(json.message || 'Login failed. Please verify your credentials.');
         return;
       }
 
-      onSuccess(json.data);
+      saveClientSession(json.data.user, json.data.token);
+      setIsSignedIn(true);
+      onSuccess(json.data.user);
     } catch {
       setError('Failed to reach server. Please check your network connection.');
     } finally {
@@ -133,10 +134,11 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
         variant="primary"
         size="lg"
         fullWidth
-        isLoading={isLoading}
+        isLoading={isLoading || isSignedIn}
+        disabled={isSignedIn}
         rightIcon={<ArrowRight size={18} />}
       >
-        Sign In &amp; Receive Real OTP
+        {isSignedIn ? 'Entering Dashboard...' : 'Sign In'}
       </Button>
     </form>
   );
