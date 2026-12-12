@@ -10,16 +10,47 @@
  */
 
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { OtpRecord } from '@/types';
 
-// In-memory OTP store (keyed by email or userId)
-// In production or distributed servers, this can be synced with Redis/Database
+const OTP_CACHE_FILE = path.join(process.cwd(), '.screpper-otp-cache.json');
+
+// In-memory OTP store shared across all Next.js route chunks (dev + production)
 const globalForOtp = global as unknown as {
   otpStore?: Map<string, OtpRecord>;
 };
 
 export const otpStore = globalForOtp.otpStore || new Map<string, OtpRecord>();
-if (process.env.NODE_ENV !== 'production') globalForOtp.otpStore = otpStore;
+globalForOtp.otpStore = otpStore;
+
+function syncLoadOtpStore(): void {
+  try {
+    if (fs.existsSync(OTP_CACHE_FILE)) {
+      const raw = fs.readFileSync(OTP_CACHE_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as Record<string, OtpRecord>;
+      const now = Date.now();
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v && v.expiresAt > now) {
+          otpStore.set(k, v);
+        }
+      }
+    }
+  } catch {}
+}
+
+function syncSaveOtpStore(): void {
+  try {
+    const now = Date.now();
+    const obj: Record<string, OtpRecord> = {};
+    for (const [k, v] of otpStore.entries()) {
+      if (v && v.expiresAt > now) {
+        obj[k] = v;
+      }
+    }
+    fs.writeFileSync(OTP_CACHE_FILE, JSON.stringify(obj), 'utf-8');
+  } catch {}
+}
 
 export const DEFAULT_OTP_EXPIRY_SECONDS = 60; // STRICT: 60 SECONDS
 
@@ -77,6 +108,7 @@ export function createAndStoreOtp(
 
   // Key by email to allow single active OTP per email
   otpStore.set(record.email, record);
+  syncSaveOtpStore();
 
   return {
     code,
@@ -94,6 +126,7 @@ export function verifySubmittedOtp(
   email: string,
   enteredCode: string
 ): VerifyOtpResult {
+  syncLoadOtpStore();
   const cleanEmail = email.toLowerCase().trim();
   const cleanCode = enteredCode.trim();
 
@@ -111,6 +144,7 @@ export function verifySubmittedOtp(
   // Check 60-second expiration
   if (now > record.expiresAt) {
     otpStore.delete(cleanEmail); // Clear expired OTP
+    syncSaveOtpStore();
     return {
       success: false,
       isExpired: true,
@@ -121,6 +155,7 @@ export function verifySubmittedOtp(
   // Check max attempts
   if (record.attempts >= 5) {
     otpStore.delete(cleanEmail);
+    syncSaveOtpStore();
     return {
       success: false,
       message: 'Too many incorrect attempts. Please request a new OTP.',
@@ -131,6 +166,7 @@ export function verifySubmittedOtp(
 
   // Compare code
   if (record.code !== cleanCode) {
+    syncSaveOtpStore();
     const remainingAttempts = 5 - record.attempts;
     return {
       success: false,
@@ -141,6 +177,7 @@ export function verifySubmittedOtp(
   // Mark verified and clean up
   record.verified = true;
   otpStore.delete(cleanEmail);
+  syncSaveOtpStore();
 
   return {
     success: true,
