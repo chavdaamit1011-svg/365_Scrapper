@@ -49,6 +49,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
 
   // Handle Verify API
   const handleVerify = async (codeToVerify?: string) => {
+    if (isVerifying) return;
     const code = codeToVerify || otp;
     if (code.length < 6) {
       setError('Please enter the full 6-digit OTP code.');

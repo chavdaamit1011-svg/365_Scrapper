@@ -11,10 +11,11 @@
 
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { OtpRecord } from '@/types';
 
-const OTP_CACHE_FILE = path.join(process.cwd(), '.screpper-otp-cache.json');
+const OTP_CACHE_FILE = path.join(os.tmpdir(), 'the-screpper-otp-cache.json');
 
 // In-memory OTP store shared across all Next.js route chunks (dev + production)
 const globalForOtp = global as unknown as {
