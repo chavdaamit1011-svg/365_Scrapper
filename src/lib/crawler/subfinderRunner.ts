@@ -9,7 +9,7 @@ import path from 'path';
 import fs from 'fs';
 import { cleanSubdomainCandidate } from './subdomainRecon';
 
-export async function runSubfinder(domain: string, timeoutMs: number = 60000): Promise<string[]> {
+export async function runSubfinder(domain: string, timeoutMs: number = 120000): Promise<string[]> {
   const cleanDomain = domain.trim().toLowerCase().replace(/^\*?\./, '').replace(/\.+$/, '');
   if (!cleanDomain) return [];
 
@@ -52,9 +52,9 @@ export async function runSubfinder(domain: string, timeoutMs: number = 60000): P
     // -all : use all 30+ passive sources
     // -silent : output only discovered subdomains
     // -duc : disable automatic update checks
-    // -timeout 12 : timeout per source to prevent hanging on stalled endpoints
-    // -t 35 : concurrent goroutines
-    const args = ['-d', cleanDomain, '-all', '-silent', '-duc', '-timeout', '12', '-t', '35'];
+    // -timeout 20 : timeout per source to prevent hanging on stalled endpoints
+    // -t 45 : concurrent goroutines
+    const args = ['-d', cleanDomain, '-all', '-silent', '-duc', '-timeout', '20', '-t', '45'];
 
     const childEnv = {
       ...process.env,

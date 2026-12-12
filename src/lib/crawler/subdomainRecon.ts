@@ -263,15 +263,17 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
 
     await Promise.allSettled([
       // Primary wildcard HTML stream
-      runHtmlStream(`%25.${encodeURIComponent(cleanRoot)}`, 35000),
+      runHtmlStream(`%25.${encodeURIComponent(cleanRoot)}`, 75000),
       // Active non-expired certs HTML stream
-      runHtmlStream(`%25.${encodeURIComponent(cleanRoot)}&exclude=expired`, 25000),
+      runHtmlStream(`%25.${encodeURIComponent(cleanRoot)}&exclude=expired`, 55000),
       // Multi-level wildcard HTML stream (nested 3rd and 4th level subdomains)
-      runHtmlStream(`%25.%25.${encodeURIComponent(cleanRoot)}`, 25000),
+      runHtmlStream(`%25.%25.${encodeURIComponent(cleanRoot)}`, 55000),
+      // Deep 4th+ level wildcard stream
+      runHtmlStream(`%25.%25.%25.${encodeURIComponent(cleanRoot)}`, 45000),
       // Apex certificates HTML stream
-      runHtmlStream(encodeURIComponent(cleanRoot), 20000),
+      runHtmlStream(encodeURIComponent(cleanRoot), 35000),
       // JSON endpoint
-      runJsonStream(`%25.${encodeURIComponent(cleanRoot)}`, 25000),
+      runJsonStream(`%25.${encodeURIComponent(cleanRoot)}`, 45000),
     ]);
   };
 
@@ -280,7 +282,7 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
     try {
       let afterCursor: string | null = null;
       let page = 0;
-      const maxPages = 8; // Fetch up to 800 issuances
+      const maxPages = 25; // Fetch up to 2,500 issuances
 
       while (page < maxPages) {
         page++;
@@ -375,6 +377,9 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
     const pages = [
       `https://rapiddns.io/subdomain/${encodeURIComponent(cleanRoot)}?full=1`,
       `https://rapiddns.io/subdomain/${encodeURIComponent(cleanRoot)}?page=2`,
+      `https://rapiddns.io/subdomain/${encodeURIComponent(cleanRoot)}?page=3`,
+      `https://rapiddns.io/subdomain/${encodeURIComponent(cleanRoot)}?page=4`,
+      `https://rapiddns.io/subdomain/${encodeURIComponent(cleanRoot)}?page=5`,
     ];
     await Promise.allSettled(
       pages.map(async (u) => {
@@ -596,7 +601,7 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
   // 12. Vector: High-Yield Native ProjectDiscovery Subfinder Engine (30+ Passive OSINT Sources)
   const fetchSubfinder = async () => {
     try {
-      const subs = await runSubfinder(cleanRoot, 45000);
+      const subs = await runSubfinder(cleanRoot, 110000);
       for (const s of subs) {
         addSub(s);
       }
@@ -608,7 +613,7 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
   // 13. Vector: Ultra-Fast Native Rust Findomain Engine (50+ OSINT Sources)
   const fetchFindomain = async () => {
     try {
-      const subs = await runFindomain(cleanRoot, 45000);
+      const subs = await runFindomain(cleanRoot, 110000);
       for (const s of subs) {
         addSub(s);
       }
@@ -617,10 +622,28 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
     }
   };
 
+  // 15. Vector: Wayback Machine CDX API Historical & Active Subdomain Harvester
+  const fetchWaybackArchive = async () => {
+    try {
+      const res = await fetch(
+        `https://web.archive.org/cdx/search/cdx?url=*.${encodeURIComponent(cleanRoot)}/*&output=json&fl=original&collapse=urlkey&limit=50000`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          signal: AbortSignal.timeout(45000),
+        }
+      );
+      if (res.ok) {
+        const text = await res.text();
+        addFromText(text);
+      }
+    } catch {}
+  };
+
   // Execute Phase 1 comprehensive discovery vectors concurrently
   await Promise.allSettled([
     fetchSubfinder(),
     fetchFindomain(),
+    fetchWaybackArchive(),
     fetchCrtSh(),
     fetchCertSpotter(),
     fetchUrlScan(),
@@ -635,11 +658,11 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
   ]);
 
   // 14. Vector: High-Yield Recursive Sub-Hub Expansion (Unlocks 50,000+ Deep Subdomains)
-  // Recursively targets discovered 2nd & 3rd-level departmental/state hubs with Subfinder & Findomain
+  // Recursively targets discovered 2nd, 3rd, and 4th-level departmental/state hubs with Subfinder & Findomain
   const expandRecursiveHubs = async () => {
     const hubFrequency = new Map<string, number>();
 
-    // 14A. Dynamically detect high-density child hubs from Phase 1 discoveries
+    // 14A. Dynamically detect high-density 3rd & 4th-level child hubs from Phase 1 discoveries
     for (const sub of subdomains) {
       const parts = sub.split('.');
       const rootParts = cleanRoot.split('.');
@@ -648,6 +671,13 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
         const hubCandidate = hubParts.join('.');
         if (hubCandidate !== cleanRoot && !hubCandidate.startsWith('www.')) {
           hubFrequency.set(hubCandidate, (hubFrequency.get(hubCandidate) || 0) + 1);
+        }
+      }
+      if (parts.length > rootParts.length + 1) {
+        const deepHubParts = parts.slice(parts.length - rootParts.length - 2);
+        const deepHubCandidate = deepHubParts.join('.');
+        if (!deepHubCandidate.startsWith('www.')) {
+          hubFrequency.set(deepHubCandidate, (hubFrequency.get(deepHubCandidate) || 0) + 1);
         }
       }
     }
@@ -667,11 +697,21 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
         // Union Territories
         'delhi.gov.in', 'jk.gov.in', 'ladakh.gov.in', 'chandigarh.gov.in',
         'py.gov.in', 'andaman.gov.in', 'dnh.gov.in', 'lakshadweep.gov.in',
-        // Key National Central Portals & High-Density Departments
-        'digitalindia.gov.in', 'mygov.in', 'india.gov.in', 'uidai.gov.in',
+        // Key National Central Portals, Ministries & High-Density Departments
+        'digitalindia.gov.in', 'india.gov.in', 'uidai.gov.in',
         'incometax.gov.in', 'gst.gov.in', 'isro.gov.in', 'drdo.gov.in',
         'passportindia.gov.in', 'epfindia.gov.in', 'sci.gov.in', 'mha.gov.in',
-        'mohfw.gov.in', 'upsc.gov.in', 'cbse.gov.in', 'nvsp.in'
+        'mohfw.gov.in', 'upsc.gov.in', 'cbse.gov.in', 'education.gov.in',
+        'mod.gov.in', 'mea.gov.in', 'mca.gov.in', 'sebi.gov.in',
+        'niti.gov.in', 'cag.gov.in', 'eci.gov.in', 'dgft.gov.in',
+        'trai.gov.in', 'fssai.gov.in', 'imd.gov.in', 'ndma.gov.in',
+        'cpcb.gov.in', 'pib.gov.in', 'nhm.gov.in', 'pmjay.gov.in',
+        'esic.gov.in', 'ugc.gov.in', 'agricoop.gov.in', 'rural.gov.in',
+        'panchayat.gov.in', 'moef.gov.in', 'msme.gov.in', 'meity.gov.in',
+        'dot.gov.in', 'morth.gov.in', 'mohua.gov.in', 'lawmin.gov.in',
+        'indiapost.gov.in', 'cbic.gov.in', 'egazette.gov.in', 'indiacode.gov.in',
+        'gem.gov.in', 'digilocker.gov.in', 'umang.gov.in', 'pmkisan.gov.in',
+        'eshram.gov.in', 'udyamregistration.gov.in', 'parivesh.gov.in', 'nrega.gov.in'
       ];
       for (const h of governanceHubs) {
         hubFrequency.set(h, (hubFrequency.get(h) || 0) + 100);
@@ -692,10 +732,9 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
       .map(([h]) => h)
       .filter((h) => h.endsWith('.' + cleanRoot));
 
-    // Dynamic rotation: Process up to 40 hubs per cycle, rotating by cycle offset
-    // This guarantees continuous cycles (Cycle #2, #3, #4...) explore fresh states & departments
-    const batchHubCount = 40;
-    const hubOffset = allFilteredHubs.length > 0 ? ((cycle - 1) * 20) % allFilteredHubs.length : 0;
+    // Dynamic rotation: Process up to 70 hubs per cycle, rotating by cycle offset
+    const batchHubCount = 70;
+    const hubOffset = allFilteredHubs.length > 0 ? ((cycle - 1) * 35) % allFilteredHubs.length : 0;
     let targetHubs = allFilteredHubs.slice(hubOffset, hubOffset + batchHubCount);
     if (targetHubs.length < batchHubCount && allFilteredHubs.length > batchHubCount) {
       targetHubs = targetHubs.concat(allFilteredHubs.slice(0, batchHubCount - targetHubs.length));
@@ -704,16 +743,16 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
     if (targetHubs.length > 0) {
       console.log(`[SubdomainRecon] Initiating Recursive Hub Expansion for ${targetHubs.length} high-yield hubs under ${cleanRoot} (Cycle #${cycle}, offset ${hubOffset}):`, targetHubs);
 
-      // Process in balanced batches of 4 concurrent hubs with 40s generous timeout to avoid dropped responses
-      const concurrency = 4;
+      // Process in balanced batches of 6 concurrent hubs with 45s timeout
+      const concurrency = 6;
       for (let i = 0; i < targetHubs.length; i += concurrency) {
         const batch = targetHubs.slice(i, i + concurrency);
         await Promise.allSettled(
           batch.map(async (hub) => {
             try {
               const [subfinderHubSubs, findomainHubSubs] = await Promise.all([
-                runSubfinder(hub, 40000),
-                runFindomain(hub, 40000),
+                runSubfinder(hub, 45000),
+                runFindomain(hub, 45000),
               ]);
               for (const s of subfinderHubSubs) addSub(s);
               for (const s of findomainHubSubs) addSub(s);
