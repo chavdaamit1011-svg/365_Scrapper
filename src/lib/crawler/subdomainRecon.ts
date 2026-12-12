@@ -176,7 +176,7 @@ export function extractSubdomainsFromText(text: string, rootDomain: string): str
  * High-performance progressive concurrent subdomain reconnaissance (Cycle-Stratified)
  * Multi-vector parallel OSINT & Certificate Transparency engine
  */
-export async function discoverAllSubdomains(rootDomain: string, cycle: number = 1): Promise<string[]> {
+export async function discoverAllSubdomains(rootDomain: string, cycle: number = 1, userId?: string): Promise<string[]> {
   const cleanRoot = rootDomain.trim().toLowerCase().replace(/^\*?\./, '').replace(/\.+$/, '');
   const subdomains = new Set<string>();
 
@@ -554,9 +554,15 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
       if (!conn?.connection?.db) return;
       const db = conn.connection.db;
 
+      const userScope = userId
+        ? userId === 'usr_fixed_jon'
+          ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
+          : { userId }
+        : {};
+
       const coll = db.collection('scraped_results');
       const docs = await coll.find(
-        { rootDomain: cleanRoot },
+        { rootDomain: cleanRoot, ...userScope },
         { projection: { subdomains: 1, subdomain: 1 } }
       ).limit(500).toArray();
 
@@ -568,7 +574,7 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
       }
 
       const dorkSubs = await db.collection('master_subdomains').find(
-        { domain: cleanRoot },
+        { domain: cleanRoot, ...userScope },
         { projection: { subdomain: 1 } }
       ).limit(2000).toArray();
 
@@ -577,7 +583,7 @@ export async function discoverAllSubdomains(rootDomain: string, cycle: number = 
       }
 
       const dorkResults = await db.collection('dorking_results').find(
-        { rootDomain: cleanRoot },
+        { rootDomain: cleanRoot, ...userScope },
         { projection: { hostname: 1 } }
       ).limit(2000).toArray();
 

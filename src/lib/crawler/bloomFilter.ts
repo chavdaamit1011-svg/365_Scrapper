@@ -128,7 +128,7 @@ export class BloomFilter {
   /**
    * Pre-warms the Bloom Filter from existing MongoDB records on boot / crawl initialization
    */
-  public async prewarmFromMongo(customDb?: Db): Promise<number> {
+  public async prewarmFromMongo(customDb?: Db, userId?: string): Promise<number> {
     if (this.isPrewarmed) {
       return this.count;
     }
@@ -141,22 +141,28 @@ export class BloomFilter {
       }
       if (!db) return this.count;
 
-      console.log('[BloomFilter] Pre-warming in-memory bit array from MongoDB collections...');
+      const userFilter = userId
+        ? userId === 'usr_fixed_jon'
+          ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
+          : { userId }
+        : {};
+
+      console.log(`[BloomFilter] Pre-warming in-memory bit array from MongoDB collections${userId ? ` (user: ${userId})` : ''}...`);
 
       // 1. Prewarm master_domains
-      const domains = await db.collection('master_domains').find({}, { projection: { domain: 1 } }).limit(50000).toArray();
+      const domains = await db.collection('master_domains').find(userFilter, { projection: { domain: 1 } }).limit(50000).toArray();
       for (const d of domains) {
         if (d.domain) this.add(d.domain);
       }
 
       // 2. Prewarm master_subdomains
-      const subdomains = await db.collection('master_subdomains').find({}, { projection: { subdomain: 1 } }).limit(200000).toArray();
+      const subdomains = await db.collection('master_subdomains').find(userFilter, { projection: { subdomain: 1 } }).limit(200000).toArray();
       for (const s of subdomains) {
         if (s.subdomain) this.add(s.subdomain);
       }
 
       // 3. Prewarm scraped_results
-      const scraped = await db.collection('scraped_results').find({}, { projection: { domain: 1, subdomains: 1, emails: 1 } }).limit(50000).toArray();
+      const scraped = await db.collection('scraped_results').find(userFilter, { projection: { domain: 1, subdomains: 1, emails: 1 } }).limit(50000).toArray();
       for (const sc of scraped) {
         if (sc.domain) this.add(sc.domain);
         if (Array.isArray(sc.subdomains)) {
@@ -172,7 +178,7 @@ export class BloomFilter {
       }
 
       // 4. Prewarm master_emails
-      const emails = await db.collection('master_emails').find({}, { projection: { email: 1 } }).limit(100000).toArray();
+      const emails = await db.collection('master_emails').find(userFilter, { projection: { email: 1 } }).limit(100000).toArray();
       for (const e of emails) {
         if (e.email) this.add(e.email);
       }
@@ -215,12 +221,15 @@ export class BloomFilter {
   }
 }
 
-// Global Singleton Instance across Node.js runtime
-let sharedBloomFilterInstance: BloomFilter | null = null;
+// Per-user Bloom Filter instances across Node.js runtime
+const userBloomFilters = new Map<string, BloomFilter>();
 
-export function getSharedBloomFilter(): BloomFilter {
-  if (!sharedBloomFilterInstance) {
-    sharedBloomFilterInstance = new BloomFilter(300000, 0.01);
+export function getSharedBloomFilter(userId: string = 'usr_fixed_jon'): BloomFilter {
+  const key = userId || 'usr_fixed_jon';
+  let instance = userBloomFilters.get(key);
+  if (!instance) {
+    instance = new BloomFilter(300000, 0.01);
+    userBloomFilters.set(key, instance);
   }
-  return sharedBloomFilterInstance;
+  return instance;
 }

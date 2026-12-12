@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getAuthUser } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
 export async function DELETE(
@@ -7,6 +8,20 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json<ApiResponse>(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+    if (authUser.role !== 'admin') {
+      return NextResponse.json<ApiResponse>(
+        { success: false, message: 'Only administrators can delete user accounts.' },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
 
     if (!id) {
@@ -16,9 +31,9 @@ export async function DELETE(
       );
     }
 
-    if (id === 'usr_fixed_jon') {
+    if (id === 'usr_fixed_jon' || id === authUser.id) {
       return NextResponse.json<ApiResponse>(
-        { success: false, message: 'Primary fixed operator cannot be deleted.' },
+        { success: false, message: 'Primary or currently signed-in operator cannot be deleted.' },
         { status: 403 }
       );
     }

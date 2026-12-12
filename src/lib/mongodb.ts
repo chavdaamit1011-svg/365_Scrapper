@@ -133,6 +133,7 @@ export const MongoUserModel =
 const ScrapedResultSchema = new mongoose.Schema(
   {
     id: { type: String, required: true, unique: true },
+    userId: { type: String, index: true, default: 'usr_fixed_jon' },
     domain: { type: String, required: true, index: true },
     rootDomain: { type: String },
     subdomain: { type: String, default: '' },

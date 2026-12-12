@@ -8,12 +8,24 @@ export default function HomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    const session = getClientSession();
-    if (session) {
-      router.replace('/dashboard');
-    } else {
-      router.replace('/login');
-    }
+    let active = true;
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => {
+        if (!active) return;
+        if (res.ok) {
+          router.replace('/dashboard');
+        } else {
+          router.replace('/login');
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        const session = getClientSession();
+        router.replace(session ? '/dashboard' : '/login');
+      });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   return (

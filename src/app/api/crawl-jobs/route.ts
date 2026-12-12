@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { redisQueue } from '@/lib/redisQueue';
 import { crawlDomain } from '@/lib/crawler/crawlerEngine';
+import { getAuthUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,8 +9,16 @@ export const dynamic = 'force-dynamic';
  * POST /api/crawl-jobs
  * Enqueues a domain crawl job into Redis and executes native TS crawler asynchronously
  */
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const domain = body.domain || body.target || body.url;
 
@@ -30,9 +39,10 @@ export async function POST(req: Request) {
     const isExplicitTarget = body.is_explicit !== undefined ? Boolean(body.is_explicit) : !tldZone;
     const skipSubdomainRecon = body.skip_subdomains !== undefined ? Boolean(body.skip_subdomains) : (!isExplicitTarget && Boolean(tldZone));
 
-    // 1. Reset control state to RUNNING and enqueue job into Redis
-    await redisQueue.setControlState('RUNNING');
+    // 1. Reset control state to RUNNING and enqueue job into Redis (scoped to user)
+    await redisQueue.setControlState('RUNNING', authUser.id);
     const job = await redisQueue.enqueueCrawlJob({
+      userId: authUser.id,
       domain: cleanDomain,
       maxPages,
       maxDepth,
@@ -40,7 +50,7 @@ export async function POST(req: Request) {
       respectRobotsTxt,
     });
 
-    console.log(`[API /api/crawl-jobs] Enqueued ${job.id} for ${cleanDomain}. Starting asynchronous TS crawler...`);
+    console.log(`[API /api/crawl-jobs] Enqueued ${job.id} for ${cleanDomain} (user: ${authUser.id}). Starting asynchronous TS crawler...`);
 
     // 2. Trigger asynchronous background crawl execution (Non-blocking)
     (async () => {
@@ -48,6 +58,7 @@ export async function POST(req: Request) {
         await redisQueue.updateJobStatus(job.id, 'running');
 
         const result = await crawlDomain(cleanDomain, {
+          userId: authUser.id,
           cycle,
           maxPages,
           maxDepth,
@@ -102,12 +113,20 @@ export async function POST(req: Request) {
 
 /**
  * GET /api/crawl-jobs
- * Lists all jobs and current Redis queue status
+ * Lists all jobs and current Redis queue status for the authenticated user
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const jobs = await redisQueue.getAllJobs();
-    const controlState = await redisQueue.getControlState();
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+
+    const jobs = await redisQueue.getAllJobs(authUser.id);
+    const controlState = await redisQueue.getControlState(authUser.id);
     const redisStatus = redisQueue.getRedisStatus();
 
     return NextResponse.json({

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { verifySubmittedOtp } from '@/lib/otp';
+import { signSessionToken, setSessionCookie } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -54,9 +55,9 @@ export async function POST(req: NextRequest) {
       createdAt: user.createdAt,
     };
 
-    const token = `screpper_${Buffer.from(`${user.id}:${Date.now()}`).toString('base64')}`;
+    const token = signSessionToken(userSummary);
 
-    return NextResponse.json<ApiResponse>({
+    const response = NextResponse.json<ApiResponse>({
       success: true,
       message: 'Authentication successful. Welcome to The screpper!',
       data: {
@@ -64,6 +65,8 @@ export async function POST(req: NextRequest) {
         token,
       },
     });
+    setSessionCookie(response, token);
+    return response;
   } catch (error: any) {
     console.error('[API Auth Verify OTP Error]:', error);
     return NextResponse.json<ApiResponse>(

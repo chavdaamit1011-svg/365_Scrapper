@@ -121,6 +121,14 @@ async function syncMongoSeedUsers() {
         console.log('[MongoDB] Seeded jon222597@gmail.com into MongoDB.');
       }
     }
+
+    // Hydrate in-memory cache from MongoDB so all accounts persist across cloud restarts
+    const allDocs = await MongoUserModel.find({}).lean();
+    if (Array.isArray(allDocs) && allDocs.length > 0) {
+      const mongoUsers = allDocs as unknown as User[];
+      globalForDb.screpperUsers = mongoUsers;
+      saveUsersToDisk(mongoUsers);
+    }
   } catch (err: any) {
     console.warn('[MongoDB] Seed sync error:', err.message);
   }
@@ -155,6 +163,51 @@ export const db = {
 
   findById(id: string): User | undefined {
     return this.getUsers().find((u) => u.id === id);
+  },
+
+  async findByIdAsync(id: string): Promise<User | undefined> {
+    const local = this.findById(id);
+    if (local) return local;
+    try {
+      const mongo = await connectMongo();
+      if (mongo) {
+        const doc = await MongoUserModel.findOne({ id }).lean();
+        if (doc) {
+          const u = doc as unknown as User;
+          const users = this.getUsers();
+          if (!users.some((x) => x.id === u.id)) {
+            users.push(u);
+            saveUsersToDisk(users);
+          }
+          return u;
+        }
+      }
+    } catch {}
+    return undefined;
+  },
+
+  async getAllSummariesAsync(): Promise<UserSummary[]> {
+    try {
+      const mongo = await connectMongo();
+      if (mongo) {
+        const docs = await MongoUserModel.find({}).sort({ createdAt: -1 }).lean();
+        if (Array.isArray(docs) && docs.length > 0) {
+          const mongoUsers = docs as unknown as User[];
+          globalForDb.screpperUsers = mongoUsers;
+          saveUsersToDisk(mongoUsers);
+          return mongoUsers.map((u) => ({
+            id: u.id,
+            username: u.username,
+            phoneNumber: u.phoneNumber,
+            email: u.email,
+            role: u.role,
+            isActive: u.isActive,
+            createdAt: u.createdAt,
+          }));
+        }
+      }
+    } catch {}
+    return this.getAllSummaries();
   },
 
   findByUsername(username: string): User | undefined {

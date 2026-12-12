@@ -6,9 +6,15 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { DorkingDiscoveryEngine } from '@/modules/dorking/engine/discoveryEngine';
+import { getAuthUser } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { domain, customQueries, providers, concurrency, maxPagesPerQuery } = body;
 
@@ -21,6 +27,7 @@ export async function POST(req: NextRequest) {
 
     const engine = DorkingDiscoveryEngine.getInstance();
     const job = await engine.startJob({
+      userId: authUser.id,
       domain,
       customQueries: Array.isArray(customQueries) ? customQueries : undefined,
       providers: Array.isArray(providers) ? providers : undefined,
@@ -37,10 +44,15 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const engine = DorkingDiscoveryEngine.getInstance();
-    const jobs = await engine.getAllJobs();
+    const jobs = await engine.getAllJobs(authUser.id);
     return NextResponse.json({ success: true, jobs });
   } catch (err: any) {
     return NextResponse.json(

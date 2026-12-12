@@ -3,13 +3,19 @@
  * GET: Aggregated overview metrics and provider statistics
  */
 
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { DorkingPersistenceService } from '@/modules/dorking/services/persistence';
 import { DorkingDiscoveryEngine } from '@/modules/dorking/engine/discoveryEngine';
+import { getAuthUser } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const stats = await DorkingPersistenceService.getOverviewStats();
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    const stats = await DorkingPersistenceService.getOverviewStats(authUser.id);
     const engine = DorkingDiscoveryEngine.getInstance();
     const availableProviders = engine.getSearchManager().getAvailableProviders();
 

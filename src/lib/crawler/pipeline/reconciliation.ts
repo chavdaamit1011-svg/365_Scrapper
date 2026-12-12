@@ -41,11 +41,12 @@ export async function reconcileAndStoreResult(
 
   const db = conn.connection.db;
   const nowIso = new Date().toISOString();
-  const domainId = generateEntityId('domain', record.domain);
-  const bloom = getSharedBloomFilter();
+  const userId = record.userId || 'usr_fixed_jon';
+  const domainId = record.id || generateEntityId('domain', userId === 'usr_fixed_jon' ? record.domain : `${userId}:${record.domain}`);
+  const bloom = getSharedBloomFilter(userId);
 
   // Prewarm Bloom Filter from MongoDB on first use
-  await bloom.prewarmFromMongo(db);
+  await bloom.prewarmFromMongo(db, userId);
 
   // 1. Check existing master domain using Bloom Filter 2-tier check
   const domainBloomCheck = bloom.check(record.domain);
@@ -78,7 +79,7 @@ export async function reconcileAndStoreResult(
   for (const sub of record.subdomains || []) {
     const subClean = sub.trim();
     const subLower = subClean.toLowerCase();
-    const subId = generateEntityId('subdomain', subClean);
+    const subId = generateEntityId('subdomain', userId === 'usr_fixed_jon' ? subClean : `${userId}:${subClean}`);
     const existing = existingSubMap.get(subLower);
 
     // Fast memory pre-check with Bloom Filter
@@ -101,7 +102,7 @@ export async function reconcileAndStoreResult(
         updateOne: {
           filter: { id: subId },
           update: {
-            $set: { domain_id: domainId, domain: record.domain, subdomain: subClean, status: 'ACTIVE', last_seen: nowIso },
+            $set: { userId, domain_id: domainId, domain: record.domain, subdomain: subClean, status: 'ACTIVE', last_seen: nowIso },
             $setOnInsert: { first_seen: nowIso },
           },
           upsert: true,
@@ -111,6 +112,7 @@ export async function reconcileAndStoreResult(
       changeBulkOps.push({
         insertOne: {
           document: {
+            userId,
             domain_id: domainId,
             domain: record.domain,
             entity_type: 'subdomain',
@@ -135,7 +137,7 @@ export async function reconcileAndStoreResult(
       subBulkOps.push({
         updateOne: {
           filter: { id: subId },
-          update: { $set: { status: 'ACTIVE', last_seen: nowIso } },
+          update: { $set: { userId, status: 'ACTIVE', last_seen: nowIso } },
         },
       });
 
@@ -143,6 +145,7 @@ export async function reconcileAndStoreResult(
         changeBulkOps.push({
           insertOne: {
             document: {
+              userId,
               domain_id: domainId,
               domain: record.domain,
               entity_type: 'subdomain',
@@ -180,6 +183,7 @@ export async function reconcileAndStoreResult(
       changeBulkOps.push({
         insertOne: {
           document: {
+            userId,
             domain_id: domainId,
             domain: record.domain,
             entity_type: 'subdomain',
@@ -213,13 +217,14 @@ export async function reconcileAndStoreResult(
     const dorkingBulkOps: any[] = [];
     for (const sub of record.subdomains) {
       const subClean = sub.trim().toLowerCase();
-      const dorkingId = generateEntityId('subdomain', subClean);
+      const dorkingId = generateEntityId('subdomain', userId === 'usr_fixed_jon' ? subClean : `${userId}:${subClean}`);
       dorkingBulkOps.push({
         updateOne: {
-          filter: { hostname: subClean },
+          filter: { id: dorkingId },
           update: {
             $set: {
               id: dorkingId,
+              userId,
               hostname: subClean,
               rootDomain: record.domain,
               subdomain: subClean,
@@ -251,7 +256,7 @@ export async function reconcileAndStoreResult(
 
   for (const email of record.emails || []) {
     const emailClean = email.trim().toLowerCase();
-    const emailId = generateEntityId('email', emailClean);
+    const emailId = generateEntityId('email', userId === 'usr_fixed_jon' ? emailClean : `${userId}:${emailClean}`);
     const emailBloomCheck = bloom.check(emailClean);
 
     if (emailBloomCheck === 'DEFINITELY_NEW' || !existingEmailMap.has(emailClean)) {
@@ -263,7 +268,7 @@ export async function reconcileAndStoreResult(
         updateOne: {
           filter: { id: emailId },
           update: {
-            $set: { domain_id: domainId, domain: record.domain, email: emailClean, status: 'ACTIVE', last_seen: nowIso },
+            $set: { userId, domain_id: domainId, domain: record.domain, email: emailClean, status: 'ACTIVE', last_seen: nowIso },
             $setOnInsert: { first_seen: nowIso },
           },
           upsert: true,
@@ -273,6 +278,7 @@ export async function reconcileAndStoreResult(
       changeBulkOps.push({
         insertOne: {
           document: {
+            userId,
             domain_id: domainId,
             domain: record.domain,
             entity_type: 'email',
@@ -317,6 +323,8 @@ export async function reconcileAndStoreResult(
     { id: domainId },
     {
       $set: {
+        id: domainId,
+        userId,
         domain: record.domain,
         country: record.country,
         countryCode: record.countryCode,
@@ -337,11 +345,12 @@ export async function reconcileAndStoreResult(
   // 5. Sync to primary dashboard collection: scraped_results (Zero duplicate subdomains)
   const { id: recId, domain: recDomain, ...restRecord } = record;
   await db.collection('scraped_results').updateOne(
-    { domain: record.domain },
+    { id: domainId },
     {
       $set: {
         ...restRecord,
-        id: record.id,
+        id: domainId,
+        userId,
         domain: record.domain,
         subdomains: allSubdomainNames,
         subdomainCount: allSubdomainNames.length,

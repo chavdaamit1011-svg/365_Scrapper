@@ -19,6 +19,7 @@ import {
 } from '../types/dorking.types';
 
 export interface StartDorkingJobOptions {
+  userId?: string;
   domain: string;
   customQueries?: string[];
   providers?: string[];
@@ -69,6 +70,7 @@ export class DorkingDiscoveryEngine {
     // 3. Initialize Job Record
     const job: DorkingJob = {
       id: jobId,
+      userId: options.userId || 'usr_fixed_jon',
       domain: cleanDomain,
       status: 'RUNNING',
       queries,
@@ -184,11 +186,12 @@ export class DorkingDiscoveryEngine {
             job.unresolvedCount++;
           }
 
-          const recordId = generateEntityId('subdomain', parsed.normalizedHostname);
+          const recordId = generateEntityId('subdomain', (job.userId && job.userId !== 'usr_fixed_jon') ? `${job.userId}:${parsed.normalizedHostname}` : parsed.normalizedHostname);
           const now = new Date().toISOString();
 
           const record: DorkingRecord = {
             id: recordId,
+            userId: job.userId || 'usr_fixed_jon',
             hostname: parsed.normalizedHostname,
             rootDomain: job.domain,
             subdomain: parsed.isSubdomain ? parsed.normalizedHostname : '',
@@ -288,12 +291,17 @@ export class DorkingDiscoveryEngine {
   /**
    * Stop all ongoing jobs and clear memory signals
    */
-  public async stopAllJobs(): Promise<void> {
-    for (const [id] of this.activeJobs) {
-      this.jobControlSignals.set(id, 'STOPPED');
+  public async stopAllJobs(userId?: string): Promise<void> {
+    for (const [id, job] of this.activeJobs.entries()) {
+      if (!userId || (job.userId || 'usr_fixed_jon') === userId) {
+        this.jobControlSignals.set(id, 'STOPPED');
+        this.activeJobs.delete(id);
+      }
     }
-    this.activeJobs.clear();
-    this.jobControlSignals.clear();
+    if (!userId) {
+      this.activeJobs.clear();
+      this.jobControlSignals.clear();
+    }
   }
 
   /**
@@ -326,8 +334,8 @@ export class DorkingDiscoveryEngine {
     return this.activeJobs.get(jobId) || (await DorkingPersistenceService.getJob(jobId));
   }
 
-  public async getAllJobs(): Promise<DorkingJob[]> {
-    return DorkingPersistenceService.getAllJobs();
+  public async getAllJobs(userId?: string): Promise<DorkingJob[]> {
+    return DorkingPersistenceService.getAllJobs(userId);
   }
 }
 

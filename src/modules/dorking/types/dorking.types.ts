@@ -65,6 +65,7 @@ export interface DnsValidationResult {
 
 export interface DorkingRecord {
   id: string;
+  userId?: string;
   hostname: string;
   rootDomain: string;
   subdomain: string;
@@ -87,6 +88,7 @@ export interface ProviderStats {
 
 export interface DorkingJob {
   id: string;
+  userId?: string;
   domain: string;
   status: DorkingJobStatus;
   queries: DorkQuery[];

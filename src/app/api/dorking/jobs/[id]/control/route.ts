@@ -5,17 +5,27 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { DorkingDiscoveryEngine } from '@/modules/dorking/engine/discoveryEngine';
+import { getAuthUser } from '@/lib/auth';
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const { id } = await params;
+    const engine = DorkingDiscoveryEngine.getInstance();
+    const existing = await engine.getJob(id);
+    if (!existing || ((existing.userId || 'usr_fixed_jon') !== authUser.id && authUser.role !== 'admin')) {
+      return NextResponse.json({ error: 'Job not found' }, { status: 404 });
+    }
+
     const body = await req.json();
     const { action } = body;
-
-    const engine = DorkingDiscoveryEngine.getInstance();
 
     switch (action) {
       case 'pause': {

@@ -8,13 +8,10 @@ import { UserSummary } from '@/types';
 
 const SESSION_STORAGE_KEY = 'the_screpper_auth_user';
 
-export function saveClientSession(user: UserSummary, token?: string): void {
+export function saveClientSession(user: UserSummary, _token?: string): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
-    if (token) {
-      document.cookie = `screpper_session=${token}; path=/; max-age=86400; SameSite=Lax`;
-    }
   } catch (err) {
     console.error('Failed to save client session', err);
   }
@@ -39,5 +36,12 @@ export function clearClientSession(): void {
   } catch (err) {
     console.error('Failed to clear session', err);
   }
+}
+
+export async function logoutClientSession(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+  } catch {}
+  clearClientSession();
 }
 

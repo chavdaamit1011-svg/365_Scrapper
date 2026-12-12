@@ -1,12 +1,21 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { redisQueue } from '@/lib/redisQueue';
+import { getAuthUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
-    await redisQueue.setControlState('CANCELLED');
-    const jobs = await redisQueue.getAllJobs();
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+
+    await redisQueue.setControlState('CANCELLED', authUser.id);
+    const jobs = await redisQueue.getAllJobs(authUser.id);
     for (const j of jobs) {
       if (j.status === 'running' || j.status === 'queued') {
         await redisQueue.updateJobStatus(j.id, 'failed', {

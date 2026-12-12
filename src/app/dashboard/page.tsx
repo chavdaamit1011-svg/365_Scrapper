@@ -30,7 +30,7 @@ import { DorkingDashboard } from '@/features/dorking/components/DorkingDashboard
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { UserSummary } from '@/types';
-import { getClientSession, clearClientSession } from '@/lib/session';
+import { getClientSession, saveClientSession, clearClientSession, logoutClientSession } from '@/lib/session';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -48,36 +48,46 @@ export default function DashboardPage() {
   // View mode switcher: 'results' (Scraped Intelligence) vs 'queue' (Target Scope Queue)
   const [dataViewMode, setDataViewMode] = useState<'results' | 'queue'>('results');
 
+  const getTargetsKey = useCallback(
+    (uid?: string) => (uid ? `the_scrapper_targets_queue_${uid}` : 'the_scrapper_targets_queue'),
+    []
+  );
+  const getExplicitKey = useCallback(
+    (uid?: string) => (uid ? `the_scrapper_explicit_targets_${uid}` : 'the_scrapper_explicit_targets'),
+    []
+  );
+
   const handleTargetStatusChange = useCallback((targetId: string, newStatus: NonNullable<TargetItem['status']>) => {
     setTargets((prev) => {
+      const storageKey = getTargetsKey(currentUser?.id);
       // If a target was cancelled/stopped, immediately remove it from the queue & storage
       if (newStatus === 'cancelled') {
         const updated = prev.filter((t) => t.id !== targetId);
         try {
-          localStorage.setItem('the_scrapper_targets_queue', JSON.stringify(updated));
+          localStorage.setItem(storageKey, JSON.stringify(updated));
         } catch (e) {}
         return updated;
       }
 
       const updated = prev.map((t) => (t.id === targetId ? { ...t, status: newStatus } : t));
       try {
-        localStorage.setItem('the_scrapper_targets_queue', JSON.stringify(updated));
+        localStorage.setItem(storageKey, JSON.stringify(updated));
       } catch (e) {}
       return updated;
     });
-  }, []);
+  }, [currentUser?.id, getTargetsKey]);
 
   const handleTargetsSync = useCallback((synced: TargetItem[]) => {
     if (Array.isArray(synced) && synced.length > 0) {
       setTargets(synced);
       try {
-        localStorage.setItem('the_scrapper_targets_queue', JSON.stringify(synced));
+        localStorage.setItem(getTargetsKey(currentUser?.id), JSON.stringify(synced));
       } catch (e) {}
     }
-  }, []);
+  }, [currentUser?.id, getTargetsKey]);
 
-  // Crawler Controller Hook
-  const crawler = useCrawlerController(targets, handleTargetStatusChange, handleTargetsSync);
+  // Crawler Controller Hook (scoped to authenticated user)
+  const crawler = useCrawlerController(targets, handleTargetStatusChange, handleTargetsSync, currentUser?.id);
 
   // Strictly pending targets waiting in line to be crawled
   const pendingTargets = useMemo(() => {
@@ -89,48 +99,74 @@ export default function DashboardPage() {
   const isScrapingActive = crawler.status === 'RUNNING' || crawler.status === 'PAUSED';
 
   useEffect(() => {
-    const session = getClientSession();
-    if (!session) {
-      router.replace('/login');
-      return;
-    }
-    setCurrentUser(session);
-    fetchUsers();
+    let active = true;
 
-    // Hydrate targets from localStorage if available (with deduplication guard & pending-only filter)
-    try {
-      const stored = localStorage.getItem('the_scrapper_targets_queue');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          const seenIds = new Set<string>();
-          const seenDomains = new Set<string>();
-          const deduplicated: TargetItem[] = [];
-          for (const item of parsed) {
-            // ONLY restore targets that are genuinely pending or actively crawling! (Drop any old 'cancelled' or 'completed' items)
-            if (
-              item &&
-              item.id &&
-              item.domain &&
-              (!item.status || item.status === 'pending' || item.status === 'crawling') &&
-              !seenIds.has(item.id) &&
-              !seenDomains.has(item.domain.toLowerCase())
-            ) {
-              seenIds.add(item.id);
-              seenDomains.add(item.domain.toLowerCase());
-              deduplicated.push(item);
-            }
+    const initAuthenticatedWorkspace = async () => {
+      let verifiedUser: UserSummary | null = null;
+      try {
+        const res = await fetch('/api/auth/me', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data?.user) {
+            verifiedUser = json.data.user as UserSummary;
+            saveClientSession(verifiedUser);
           }
-          setTargets(deduplicated);
-          try {
-            localStorage.setItem('the_scrapper_targets_queue', JSON.stringify(deduplicated));
-          } catch (e) {}
         }
+      } catch {
+        verifiedUser = getClientSession();
       }
-    } catch (e) {
-      console.warn('Could not read cached target scope:', e);
-    }
-  }, [router]);
+
+      if (!active) return;
+
+      if (!verifiedUser) {
+        clearClientSession();
+        router.replace('/login');
+        return;
+      }
+
+      setCurrentUser(verifiedUser);
+      fetchUsers();
+
+      // Hydrate targets from user-scoped localStorage if available
+      try {
+        const storageKey = getTargetsKey(verifiedUser.id);
+        const stored = localStorage.getItem(storageKey);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            const seenIds = new Set<string>();
+            const seenDomains = new Set<string>();
+            const deduplicated: TargetItem[] = [];
+            for (const item of parsed) {
+              if (
+                item &&
+                item.id &&
+                item.domain &&
+                (!item.status || item.status === 'pending' || item.status === 'crawling') &&
+                !seenIds.has(item.id) &&
+                !seenDomains.has(item.domain.toLowerCase())
+              ) {
+                seenIds.add(item.id);
+                seenDomains.add(item.domain.toLowerCase());
+                deduplicated.push(item);
+              }
+            }
+            setTargets(deduplicated);
+            try {
+              localStorage.setItem(storageKey, JSON.stringify(deduplicated));
+            } catch (e) {}
+          }
+        }
+      } catch (e) {
+        console.warn('Could not read cached target scope:', e);
+      }
+    };
+
+    initAuthenticatedWorkspace();
+    return () => {
+      active = false;
+    };
+  }, [router, getTargetsKey]);
 
   // Automatically switch to 'results' tab when crawler starts
   useEffect(() => {
@@ -163,8 +199,10 @@ export default function DashboardPage() {
     ]);
   };
 
-  const handleLogout = () => {
-    clearClientSession();
+  const handleLogout = async () => {
+    await logoutClientSession();
+    setTargets([]);
+    setCurrentUser(null);
     router.replace('/login');
   };
 
@@ -202,16 +240,17 @@ export default function DashboardPage() {
       // FIFO Queue: Append new targets to the END of the queue
       const updated = [...cleanPrev, ...uniqueNew];
       try {
-        localStorage.setItem('the_scrapper_targets_queue', JSON.stringify(updated));
+        localStorage.setItem(getTargetsKey(currentUser?.id), JSON.stringify(updated));
 
         // Persist explicit individual targets so they are never grouped into a TLD zone
         const explicitOnes = newItems
           .filter((i) => i.type !== 'tld_zone' && !i.domain.startsWith('.') && !i.domain.startsWith('*.'))
           .map((i) => i.domain.toLowerCase().trim());
         if (explicitOnes.length > 0) {
-          const prevStored = JSON.parse(localStorage.getItem('the_scrapper_explicit_targets') || '[]');
+          const explicitKey = getExplicitKey(currentUser?.id);
+          const prevStored = JSON.parse(localStorage.getItem(explicitKey) || '[]');
           const combined = Array.from(new Set([...prevStored, ...explicitOnes]));
-          localStorage.setItem('the_scrapper_explicit_targets', JSON.stringify(combined));
+          localStorage.setItem(explicitKey, JSON.stringify(combined));
         }
       } catch (e) {}
 
@@ -239,7 +278,7 @@ export default function DashboardPage() {
     setTargets((prev) => {
       const updated = prev.filter((t) => t.id !== id);
       try {
-        localStorage.setItem('the_scrapper_targets_queue', JSON.stringify(updated));
+        localStorage.setItem(getTargetsKey(currentUser?.id), JSON.stringify(updated));
       } catch (e) {}
       return updated;
     });
@@ -250,7 +289,7 @@ export default function DashboardPage() {
     if (!confirmed) return;
     setTargets([]);
     try {
-      localStorage.removeItem('the_scrapper_targets_queue');
+      localStorage.removeItem(getTargetsKey(currentUser?.id));
     } catch (e) {}
   };
 
@@ -563,14 +602,16 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => setIsCreateModalOpen(true)}
-                  leftIcon={<UserPlus size={15} />}
-                >
-                  + Create New User
-                </Button>
+                {currentUser.role === 'admin' && (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() => setIsCreateModalOpen(true)}
+                    leftIcon={<UserPlus size={15} />}
+                  >
+                    + Create New User
+                  </Button>
+                )}
               </div>
 
               {/* Real Operators Table */}

@@ -4,6 +4,7 @@ import path from 'path';
 
 export interface CrawlJob {
   id: string;
+  userId?: string;
   domain: string;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'paused';
   maxPages: number;
@@ -34,7 +35,7 @@ class RedisQueueManager {
   // In-memory queue fallback
   private memoryJobs: Map<string, CrawlJob> = new Map();
   private memoryQueue: string[] = [];
-  private memoryControlState: 'RUNNING' | 'PAUSED' | 'CANCELLED' = 'RUNNING';
+  private memoryControlStates: Record<string, 'RUNNING' | 'PAUSED' | 'CANCELLED'> = {};
 
   constructor() {
     this.loadFallbackFile();
@@ -85,8 +86,10 @@ class RedisQueueManager {
         if (parsed.queue && Array.isArray(parsed.queue)) {
           this.memoryQueue = parsed.queue;
         }
-        if (parsed.controlState) {
-          this.memoryControlState = parsed.controlState;
+        if (parsed.controlStates && typeof parsed.controlStates === 'object') {
+          this.memoryControlStates = parsed.controlStates;
+        } else if (parsed.controlState) {
+          this.memoryControlStates['usr_fixed_jon'] = parsed.controlState;
         }
       }
     } catch (e) {
@@ -99,7 +102,7 @@ class RedisQueueManager {
       const data = {
         jobs: Array.from(this.memoryJobs.values()),
         queue: this.memoryQueue,
-        controlState: this.memoryControlState,
+        controlStates: this.memoryControlStates,
         updatedAt: new Date().toISOString(),
       };
       fs.writeFileSync(FALLBACK_FILE, JSON.stringify(data, null, 2), 'utf-8');
@@ -119,6 +122,7 @@ class RedisQueueManager {
    * Enqueues a new crawl job into Redis (Component 1 & 2 of PDF Architecture)
    */
   public async enqueueCrawlJob(params: {
+    userId?: string;
     domain: string;
     maxPages?: number;
     maxDepth?: number;
@@ -127,9 +131,11 @@ class RedisQueueManager {
   }): Promise<CrawlJob> {
     const cleanDomain = params.domain.trim().toLowerCase();
     const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const userId = params.userId || 'usr_fixed_jon';
 
     const job: CrawlJob = {
       id: jobId,
+      userId,
       domain: cleanDomain,
       status: 'queued',
       maxPages: params.maxPages || 50,
@@ -144,6 +150,7 @@ class RedisQueueManager {
         // 1. Save Job hash in Redis
         await this.redis.hset(`the_scraper:jobs:${jobId}`, {
           id: job.id,
+          user_id: userId,
           domain: job.domain,
           status: job.status,
           max_pages: String(job.maxPages),
@@ -178,6 +185,7 @@ class RedisQueueManager {
         if (raw && raw.id) {
           return {
             id: raw.id,
+            userId: raw.user_id || 'usr_fixed_jon',
             domain: raw.domain,
             status: raw.status as any,
             maxPages: Number(raw.max_pages) || 50,
@@ -201,11 +209,15 @@ class RedisQueueManager {
   }
 
   /**
-   * Retrieves all jobs (history & active)
+   * Retrieves all jobs (history & active), optionally scoped to userId
    */
-  public async getAllJobs(): Promise<CrawlJob[]> {
+  public async getAllJobs(userId?: string): Promise<CrawlJob[]> {
     this.loadFallbackFile();
-    return Array.from(this.memoryJobs.values()).sort(
+    let jobs = Array.from(this.memoryJobs.values());
+    if (userId) {
+      jobs = jobs.filter((j) => (j.userId || 'usr_fixed_jon') === userId);
+    }
+    return jobs.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }
@@ -255,41 +267,54 @@ class RedisQueueManager {
   }
 
   /**
-   * Sets queue control state (RUNNING / PAUSED / CANCELLED)
+   * Sets queue control state (RUNNING / PAUSED / CANCELLED) per user
    */
-  public async setControlState(state: 'RUNNING' | 'PAUSED' | 'CANCELLED'): Promise<void> {
-    this.memoryControlState = state;
+  public async setControlState(state: 'RUNNING' | 'PAUSED' | 'CANCELLED', userId: string = 'usr_fixed_jon'): Promise<void> {
+    this.memoryControlStates[userId] = state;
     this.saveFallbackFile();
 
     if (this.isConnected && this.redis) {
       try {
-        await this.redis.set('the_scraper:crawler_state', state);
+        await this.redis.set(`the_scraper:crawler_state:${userId}`, state);
       } catch {}
     }
   }
 
   /**
-   * Gets queue control state
+   * Gets queue control state per user
    */
-  public async getControlState(): Promise<'RUNNING' | 'PAUSED' | 'CANCELLED'> {
+  public async getControlState(userId: string = 'usr_fixed_jon'): Promise<'RUNNING' | 'PAUSED' | 'CANCELLED'> {
     if (this.isConnected && this.redis) {
       try {
-        const val = await this.redis.get('the_scraper:crawler_state');
+        const val = await this.redis.get(`the_scraper:crawler_state:${userId}`);
         if (val === 'RUNNING' || val === 'PAUSED' || val === 'CANCELLED') {
           return val;
         }
       } catch {}
     }
 
-    return this.memoryControlState;
+    return this.memoryControlStates[userId] || 'RUNNING';
   }
 
   /**
-   * Clears queue and jobs history
+   * Clears queue and jobs history (scoped to userId if provided)
    */
-  public async clearQueue(): Promise<void> {
+  public async clearQueue(userId?: string): Promise<void> {
+    if (userId) {
+      for (const [id, job] of this.memoryJobs.entries()) {
+        if ((job.userId || 'usr_fixed_jon') === userId) {
+          this.memoryJobs.delete(id);
+        }
+      }
+      this.memoryQueue = this.memoryQueue.filter((id) => this.memoryJobs.has(id));
+      delete this.memoryControlStates[userId];
+      this.saveFallbackFile();
+      return;
+    }
+
     this.memoryJobs.clear();
     this.memoryQueue = [];
+    this.memoryControlStates = {};
     this.saveFallbackFile();
 
     if (this.isConnected && this.redis) {

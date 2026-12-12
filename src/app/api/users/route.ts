@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getAuthUser } from '@/lib/auth';
 import {
   validateUsername,
   validatePhoneNumber,
@@ -8,14 +9,30 @@ import {
 } from '@/lib/validations';
 import { ApiResponse, UserSummary } from '@/types';
 
-// GET /api/users - Return list of all users
-export async function GET() {
+// GET /api/users - Return list of users (admin/manager sees all; standard user sees own profile)
+export async function GET(req: NextRequest) {
   try {
-    const users = db.getAllSummaries();
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json<ApiResponse>(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+
+    if (authUser.role === 'admin' || authUser.role === 'manager') {
+      const users = await db.getAllSummariesAsync();
+      return NextResponse.json<ApiResponse<UserSummary[]>>({
+        success: true,
+        message: 'Users retrieved successfully.',
+        data: users,
+      });
+    }
+
     return NextResponse.json<ApiResponse<UserSummary[]>>({
       success: true,
-      message: 'Users retrieved successfully.',
-      data: users,
+      message: 'User profile retrieved.',
+      data: [authUser],
     });
   } catch (error: any) {
     console.error('[API Users GET Error]:', error);
@@ -26,9 +43,22 @@ export async function GET() {
   }
 }
 
-// POST /api/users - Create new user with strict restrictions
+// POST /api/users - Create new user (admin only)
 export async function POST(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json<ApiResponse>(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+    if (authUser.role !== 'admin') {
+      return NextResponse.json<ApiResponse>(
+        { success: false, message: 'Only administrators can create operator accounts.' },
+        { status: 403 }
+      );
+    }
     const body = await req.json();
     const { username, phoneNumber, email, password, role } = body;
 

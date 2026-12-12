@@ -30,6 +30,7 @@ export interface ScrapedPhoneDetail {
 }
 
 export interface CrawlOptions {
+  userId?: string;
   cycle?: number;
   maxPages?: number;
   maxDepth?: number;
@@ -75,6 +76,7 @@ export interface SubdomainItemDetail {
 
 export interface ScrapedDomainRecord {
   id: string;
+  userId?: string;
   domain: string;
   rootDomain: string;
   subdomain: string;

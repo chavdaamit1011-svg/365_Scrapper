@@ -1,17 +1,24 @@
-import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { NextRequest, NextResponse } from 'next/server';
 import { connectMongo, MongoScrapedResultModel } from '@/lib/mongodb';
 import { redisQueue } from '@/lib/redisQueue';
 import { DorkingPersistenceService } from '@/modules/dorking/services/persistence';
 import { DorkingDiscoveryEngine } from '@/modules/dorking/engine/discoveryEngine';
 import { getSharedBloomFilter } from '@/lib/crawler/bloomFilter';
 import { classifySite } from '@/lib/crawler/siteClassifier';
+import { getAuthUser, buildUserScopeFilter } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.', count: 0, data: [] },
+        { status: 401 }
+      );
+    }
+
     const mongoose = await connectMongo();
     if (!mongoose || mongoose.connection.readyState !== 1) {
       return NextResponse.json(
@@ -20,8 +27,10 @@ export async function GET() {
       );
     }
 
-    // Query all records directly from MongoDB the_scraper.scraped_results
-    const rawDocs = await MongoScrapedResultModel.find({})
+    const userFilter = buildUserScopeFilter(authUser.id);
+
+    // Query records scoped to the authenticated user from MongoDB the_scraper.scraped_results
+    const rawDocs = await MongoScrapedResultModel.find(userFilter)
       .sort({ updatedAt: -1, _id: -1 })
       .limit(1000)
       .lean();
@@ -296,45 +305,58 @@ export async function GET() {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
   let deletedCount = 0;
   let mongoConnected = false;
 
   try {
-    // 0. Stop all running dorking jobs in memory
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+
+    const userFilter = buildUserScopeFilter(authUser.id);
+
+    // 0. Stop all running dorking jobs for this user in memory
     try {
-      await DorkingDiscoveryEngine.getInstance().stopAllJobs();
+      await DorkingDiscoveryEngine.getInstance().stopAllJobs(authUser.id);
     } catch (e) {
       console.warn('[API] Failed to stop dorking jobs:', e);
     }
 
-    // 1. Authoritative purge of MongoDB collections
+    // 1. Authoritative purge of MongoDB collections scoped to this user
     try {
       const mongoose = await connectMongo();
       if (mongoose) {
         mongoConnected = true;
 
-        // Primary: Purge scraped_results collection via Mongoose Model
+        // Primary: Purge scraped_results collection via Mongoose Model for this user
         try {
-          const modelRes = await MongoScrapedResultModel.deleteMany({});
+          const modelRes = await MongoScrapedResultModel.deleteMany(userFilter);
           deletedCount += modelRes.deletedCount || 0;
         } catch (mErr) {
           console.warn('[API] MongoScrapedResultModel.deleteMany error:', mErr);
         }
 
-        // Secondary: Direct purge of all database collections (except users authentication and system)
+        // Secondary: Direct purge of user-scoped collections (never touches other users or users auth collection)
         const db = mongoose.connection?.db || (mongoose.connection as any)?.client?.db();
         if (db) {
-          const allCollections = await db.listCollections().toArray();
-          for (const col of allCollections) {
-            if (col.name === 'users' || col.name.startsWith('system.')) continue;
+          const scopedCollections = [
+            'master_domains',
+            'master_subdomains',
+            'master_emails',
+            'data_changes',
+            'dorking_jobs',
+            'dorking_results',
+          ];
+          for (const colName of scopedCollections) {
             try {
-              const res = await db.collection(col.name).deleteMany({});
-              if (col.name === 'scraped_results' && deletedCount === 0) {
-                deletedCount += res.deletedCount || 0;
-              }
+              await db.collection(colName).deleteMany(userFilter);
             } catch (colErr) {
-              console.warn(`[API] Failed to clear collection ${col.name}:`, colErr);
+              console.warn(`[API] Failed to clear collection ${colName}:`, colErr);
             }
           }
         }
@@ -343,76 +365,30 @@ export async function DELETE() {
       console.warn('[API/Crawler Results] Mongo clear warning:', mongoErr?.message);
     }
 
-    // 2. Clear Redis Queue & Fallback Queue file
+    // 2. Clear Redis Queue & Fallback Queue entries for this user
     try {
-      await redisQueue.clearQueue();
+      await redisQueue.clearQueue(authUser.id);
     } catch (e) {
       console.warn('[API] Failed to clear Redis queue:', e);
     }
 
-    // 3. Clear Dorking engine state and cache
+    // 3. Clear Dorking engine state and cache for this user
     try {
-      await DorkingPersistenceService.clearAll();
+      await DorkingPersistenceService.clearAll(authUser.id);
     } catch (e) {
       console.warn('[API] Failed to clear Dorking data:', e);
     }
 
-    // 4. Reset in-memory Bloom Filter bit array
+    // 4. Reset in-memory Bloom Filter bit array for this user
     try {
-      getSharedBloomFilter().clear();
+      getSharedBloomFilter(authUser.id).clear();
     } catch (e) {
       console.warn('[API] Failed to clear Bloom Filter:', e);
     }
 
-    // 5. Clear SQLite relational master database
-    try {
-      const sqlitePath = path.join(process.cwd(), 'crawler_engine', 'storage', 'master_relational.db');
-      if (fs.existsSync(sqlitePath)) {
-        fs.unlinkSync(sqlitePath);
-      }
-    } catch (e) {
-      console.warn('[API] Failed to unlink sqlite db:', e);
-    }
-
-    // 5. Clear local crawler output files (JSON and CSV in output/ directories)
-    try {
-      const outputDir = path.join(process.cwd(), 'crawler_engine', 'output');
-      if (fs.existsSync(outputDir)) {
-        for (const sub of ['urls', 'emails', 'subdomains', 'external_links', 'metadata']) {
-          const subPath = path.join(outputDir, sub);
-          if (fs.existsSync(subPath)) {
-            for (const file of fs.readdirSync(subPath)) {
-              if (file.endsWith('.json') || file.endsWith('.csv')) {
-                try {
-                  fs.unlinkSync(path.join(subPath, file));
-                } catch {}
-              }
-            }
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('[API] Failed to clean crawler output:', e);
-    }
-
-    // 6. Clean all local disk cache files
-    const diskCaches = [
-      '.screpper-scraped.json',
-      '.screpper-redis-queue.json',
-      '.screpper-dorking-data.json',
-    ];
-    for (const fName of diskCaches) {
-      try {
-        const p = path.join(process.cwd(), fName);
-        if (fs.existsSync(p)) {
-          fs.unlinkSync(p);
-        }
-      } catch {}
-    }
-
     return NextResponse.json({
       success: true,
-      message: `Complete purge successful: Deleted ${deletedCount} records and wiped all caches, queues, and history files.${mongoConnected ? ' (MongoDB Cleared)' : ' (Local Storage Cleared)'}`,
+      message: `Account purge successful: Deleted ${deletedCount} records for ${authUser.username}.${mongoConnected ? ' (MongoDB Cleared)' : ''}`,
     });
   } catch (error: any) {
     console.error('[API/Crawler Results] Error clearing data:', error);

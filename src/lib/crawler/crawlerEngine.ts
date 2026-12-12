@@ -112,6 +112,12 @@ export async function crawlDomain(
     }
   };
 
+  const userId = options.userId || 'usr_fixed_jon';
+  const scopedDomainId = generateEntityId('domain', userId === 'usr_fixed_jon' ? rootDomain : `${userId}:${rootDomain}`);
+  const userScopeFilter = userId === 'usr_fixed_jon'
+    ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
+    : { userId };
+
   // Pre-load existing MongoDB intelligence ONLY when cycle > 1 (continuous 24/7 mode advancing)
   // On Cycle 1 (a fresh target crawl), NEVER pre-load old pages or subdomains so the crawl is 100% clean and live!
   let existingRecord: ScrapedDomainRecord | null = null;
@@ -122,7 +128,8 @@ export async function crawlDomain(
       const conn = await connectMongo();
       if (conn?.connection?.db) {
         const existingDoc = await conn.connection.db.collection('scraped_results').findOne({
-          $or: [{ id: generateEntityId('domain', rootDomain) }, { rootDomain }, { domain: rootDomain }],
+          ...userScopeFilter,
+          $or: [{ id: scopedDomainId }, { rootDomain }, { domain: rootDomain }],
         });
         if (existingDoc) {
           existingRecord = existingDoc as unknown as ScrapedDomainRecord;
@@ -163,11 +170,11 @@ export async function crawlDomain(
   if (!shouldSkipSubdomains) {
     console.log(`[CrawlerEngine] Launching concurrent subdomain enumeration & search dorking for root: ${rootDomain}`);
     try {
-      DorkingDiscoveryEngine.getInstance().startJob({ domain: rootDomain }).catch(() => {});
+      DorkingDiscoveryEngine.getInstance().startJob({ domain: rootDomain, userId }).catch(() => {});
     } catch {}
 
     const currentCycle = options.cycle || 1;
-    const discoveredSubdomainsList = await discoverAllSubdomains(rootDomain, currentCycle);
+    const discoveredSubdomainsList = await discoverAllSubdomains(rootDomain, currentCycle, userId);
     for (const s of discoveredSubdomainsList) {
       addSafeSubdomain(s);
     }
@@ -185,7 +192,8 @@ export async function crawlDomain(
   const currentPhoneStrings = currentPhonesList.map((p) => p.phone);
 
   const checkpointRecord: ScrapedDomainRecord = {
-    id: generateEntityId('domain', rootDomain),
+    id: scopedDomainId,
+    userId,
     domain: rootDomain,
     rootDomain,
     subdomain: startingHost,
@@ -220,7 +228,7 @@ export async function crawlDomain(
     const conn = await connectMongo();
     if (conn?.connection?.db) {
       await conn.connection.db.collection('scraped_results').updateOne(
-        { domain: rootDomain },
+        { id: scopedDomainId },
         { $set: checkpointRecord, $setOnInsert: { createdAt: new Date().toISOString() } },
         { upsert: true }
       );
@@ -516,7 +524,8 @@ export async function crawlDomain(
   const phoneStrings = scrapedPhonesList.map((p) => p.phone);
 
   const finalRecord: ScrapedDomainRecord = {
-    id: generateEntityId('domain', rootDomain),
+    id: scopedDomainId,
+    userId,
     domain: rootDomain,
     rootDomain,
     subdomain: startingHost,

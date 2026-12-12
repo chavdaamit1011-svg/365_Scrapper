@@ -86,8 +86,13 @@ interface ActiveWorkerData {
 export function useCrawlerController(
   targets: TargetItem[],
   onTargetStatusChange?: (targetId: string, status: NonNullable<TargetItem['status']>) => void,
-  onTargetsSync?: (targets: TargetItem[]) => void
+  onTargetsSync?: (targets: TargetItem[]) => void,
+  userId?: string
 ) {
+  const resultsStorageKey = userId ? `${STORAGE_KEY_RESULTS}_${userId}` : STORAGE_KEY_RESULTS;
+  const sessionStorageKey = userId ? `${STORAGE_KEY_SESSION_STATE}_${userId}` : STORAGE_KEY_SESSION_STATE;
+  const queueStorageKey = userId ? `the_scrapper_targets_queue_${userId}` : 'the_scrapper_targets_queue';
+  const explicitStorageKey = userId ? `the_scrapper_explicit_targets_${userId}` : 'the_scrapper_explicit_targets';
   const [status, setStatus] = useState<CrawlerExecutionState>('IDLE');
   const [scrapedResults, setScrapedResults] = useState<ScrapedDataRecord[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -169,17 +174,18 @@ export function useCrawlerController(
             isContinuous: overrideState?.isContinuous !== undefined ? overrideState.isContinuous : isContinuousMode,
             updatedAt: Date.now(),
           };
-          localStorage.setItem(STORAGE_KEY_SESSION_STATE, JSON.stringify(payload));
+          localStorage.setItem(sessionStorageKey, JSON.stringify(payload));
         } else {
-          localStorage.removeItem(STORAGE_KEY_SESSION_STATE);
+          localStorage.removeItem(sessionStorageKey);
         }
       } catch (e) {}
     },
-    [currentTargetName, isContinuousMode]
+    [currentTargetName, isContinuousMode, sessionStorageKey]
   );
 
   // Fetch fresh results from MongoDB API
   const fetchMongoResults = useCallback(async () => {
+    if (!userId) return [];
     try {
       const res = await fetch('/api/crawler/results', { cache: 'no-store' });
       const json = await res.json();
@@ -187,13 +193,13 @@ export function useCrawlerController(
         if (json.data.length > 0) {
           setScrapedResults(json.data);
           try {
-            localStorage.setItem(STORAGE_KEY_RESULTS, JSON.stringify(json.data));
+            localStorage.setItem(resultsStorageKey, JSON.stringify(json.data));
           } catch (e) {}
           return json.data;
         } else {
           setScrapedResults([]);
           try {
-            localStorage.removeItem(STORAGE_KEY_RESULTS);
+            localStorage.removeItem(resultsStorageKey);
           } catch (e) {}
           return [];
         }
@@ -201,7 +207,7 @@ export function useCrawlerController(
     } catch (err) {
       console.warn('Could not fetch MongoDB scraped results:', err);
       try {
-        const stored = localStorage.getItem(STORAGE_KEY_RESULTS);
+        const stored = localStorage.getItem(resultsStorageKey);
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -212,23 +218,24 @@ export function useCrawlerController(
       } catch (e) {}
     }
     return [];
-  }, []);
+  }, [userId, resultsStorageKey]);
 
-  // Hydrate scraped results from MongoDB on mount
+  // Hydrate scraped results from MongoDB on mount / userId change
   useEffect(() => {
     fetchMongoResults();
   }, [fetchMongoResults]);
 
   // Save to localStorage whenever scrapedResults change
   useEffect(() => {
+    if (!userId) return;
     try {
       if (scrapedResults.length > 0) {
-        localStorage.setItem(STORAGE_KEY_RESULTS, JSON.stringify(scrapedResults));
+        localStorage.setItem(resultsStorageKey, JSON.stringify(scrapedResults));
       } else {
-        localStorage.removeItem(STORAGE_KEY_RESULTS);
+        localStorage.removeItem(resultsStorageKey);
       }
     } catch (e) {}
-  }, [scrapedResults]);
+  }, [scrapedResults, userId, resultsStorageKey]);
 
   const scrapedResultsRef = useRef<ScrapedDataRecord[]>([]);
   useEffect(() => {
@@ -939,7 +946,7 @@ export function useCrawlerController(
         let currentTargets = targetsRef.current;
         if (!currentTargets || currentTargets.length === 0) {
           try {
-            const stored = localStorage.getItem('the_scrapper_targets_queue');
+            const stored = localStorage.getItem(queueStorageKey);
             if (stored) {
               const parsed = JSON.parse(stored);
               if (Array.isArray(parsed) && parsed.length > 0) {
@@ -992,7 +999,7 @@ export function useCrawlerController(
             setStatus('COMPLETED');
             statusRef.current = 'COMPLETED';
             try {
-              localStorage.removeItem(STORAGE_KEY_SESSION_STATE);
+              localStorage.removeItem(sessionStorageKey);
             } catch (e) {}
             setScrapedResults((prev) =>
               prev.map((r) => (r.status === 'CRAWLING' ? { ...r, status: 'RESOLVED' as const } : r))
@@ -1032,8 +1039,9 @@ export function useCrawlerController(
 
   // Hydrate session & scraped results from Storage & Re-attach to Running Crawl on Mount / Refresh
   useEffect(() => {
+    if (!userId) return;
     try {
-      const storedSessionRaw = localStorage.getItem(STORAGE_KEY_SESSION_STATE);
+      const storedSessionRaw = localStorage.getItem(sessionStorageKey);
       if (storedSessionRaw) {
         const sess = JSON.parse(storedSessionRaw);
         if (sess && (sess.status === 'RUNNING' || sess.status === 'PAUSED')) {
@@ -1218,12 +1226,12 @@ export function useCrawlerController(
     updateWorkerTelemetry();
 
     try {
-      localStorage.removeItem(STORAGE_KEY_SESSION_STATE);
+      localStorage.removeItem(sessionStorageKey);
     } catch (e) {}
 
     // Cancel active backend jobs so engine unblocks immediately
     fetch('/api/crawl-jobs/cancel', { method: 'POST' }).catch(() => {});
-  }, [getWallClockElapsed, onTargetStatusChange, updateWorkerTelemetry]);
+  }, [getWallClockElapsed, onTargetStatusChange, updateWorkerTelemetry, sessionStorageKey]);
 
   // CLEAR RESULTS: Completely wipes React state, browser localStorage, MongoDB collections, and disk caches
   const clearResults = useCallback(async () => {
@@ -1236,7 +1244,7 @@ export function useCrawlerController(
     pausedElapsedRef.current = 0;
 
     try {
-      localStorage.removeItem(STORAGE_KEY_SESSION_STATE);
+      localStorage.removeItem(sessionStorageKey);
     } catch (e) {}
 
     // 1. Immediately wipe all in-memory states
@@ -1261,13 +1269,12 @@ export function useCrawlerController(
     activeWorkersRef.current.clear();
     targetsRef.current = [];
 
-    // 2. Clear all browser localStorage and sessionStorage caches (preserving only operator credentials)
+    // 2. Clear only current user's browser localStorage caches (never touches other accounts)
     try {
-      const authUser = localStorage.getItem('the_screpper_auth_user');
-      localStorage.clear();
-      if (authUser) {
-        localStorage.setItem('the_screpper_auth_user', authUser);
-      }
+      localStorage.removeItem(resultsStorageKey);
+      localStorage.removeItem(sessionStorageKey);
+      localStorage.removeItem(queueStorageKey);
+      localStorage.removeItem(explicitStorageKey);
       sessionStorage.clear();
     } catch (e) {}
 

@@ -70,19 +70,25 @@ export class DorkingPersistenceService {
   static async upsertRecord(record: DorkingRecord): Promise<void> {
     this.initFallback();
 
+    const userId = record.userId || 'usr_fixed_jon';
+    const userScopeFilter = userId === 'usr_fixed_jon'
+      ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
+      : { userId };
+
     // 1. Memory / File Fallback upsert
     const existingIdx = this.fallbackData.records.findIndex(
-      (r) => r.hostname.toLowerCase() === record.hostname.toLowerCase()
+      (r) => r.hostname.toLowerCase() === record.hostname.toLowerCase() && (r.userId || 'usr_fixed_jon') === userId
     );
     if (existingIdx >= 0) {
       this.fallbackData.records[existingIdx] = {
         ...this.fallbackData.records[existingIdx],
         ...record,
+        userId,
         firstSeen: this.fallbackData.records[existingIdx].firstSeen,
         lastSeen: new Date().toISOString(),
       };
     } else {
-      this.fallbackData.records.push(record);
+      this.fallbackData.records.push({ ...record, userId });
     }
     this.saveFallback();
 
@@ -92,8 +98,8 @@ export class DorkingPersistenceService {
       if (!conn?.connection?.db) return;
       const db = conn.connection.db;
 
-      const domainId = generateEntityId('domain', record.rootDomain);
-      const subId = generateEntityId('subdomain', record.hostname);
+      const domainId = generateEntityId('domain', userId === 'usr_fixed_jon' ? record.rootDomain : `${userId}:${record.rootDomain}`);
+      const subId = generateEntityId('subdomain', userId === 'usr_fixed_jon' ? record.hostname : `${userId}:${record.hostname}`);
       const now = new Date().toISOString();
 
       // Upsert master_domains
@@ -101,6 +107,7 @@ export class DorkingPersistenceService {
         { id: domainId },
         {
           $set: {
+            userId,
             domain: record.rootDomain,
             last_seen: now,
             status: 'ACTIVE',
@@ -119,6 +126,7 @@ export class DorkingPersistenceService {
         { id: subId },
         {
           $set: {
+            userId,
             domain_id: domainId,
             domain: record.rootDomain,
             subdomain: record.hostname,
@@ -141,15 +149,17 @@ export class DorkingPersistenceService {
       );
 
       // Upsert dorking_results collection
+      const dorkRecId = generateEntityId('subdomain', userId === 'usr_fixed_jon' ? record.hostname : `${userId}:${record.hostname}`);
       await db.collection('dorking_results').updateOne(
-        { hostname: record.hostname },
+        { id: dorkRecId },
         {
           $set: {
             ...record,
+            id: dorkRecId,
+            userId,
             lastSeen: now,
           },
           $setOnInsert: {
-            id: record.id,
             firstSeen: now,
           },
         },
@@ -158,15 +168,16 @@ export class DorkingPersistenceService {
 
       // Sync into scraped_results so that main dashboard sees this domain and its subdomains
       await db.collection('scraped_results').updateOne(
-        { domain: record.rootDomain },
+        { id: domainId },
         {
           $addToSet: { subdomains: record.hostname },
           $set: {
+            userId,
             lastUpdated: now,
             rootDomain: record.rootDomain,
           },
           $setOnInsert: {
-            id: `res_${domainId}`,
+            id: domainId,
             domain: record.rootDomain,
             subdomainCount: 0,
             emails: [],
@@ -179,10 +190,10 @@ export class DorkingPersistenceService {
       );
 
       // Update subdomainCount
-      const scrapedDoc = await db.collection('scraped_results').findOne({ domain: record.rootDomain });
+      const scrapedDoc = await db.collection('scraped_results').findOne({ id: domainId, ...userScopeFilter });
       if (scrapedDoc && Array.isArray(scrapedDoc.subdomains)) {
         await db.collection('scraped_results').updateOne(
-          { domain: record.rootDomain },
+          { id: domainId },
           { $set: { subdomainCount: scrapedDoc.subdomains.length } }
         );
       }
@@ -239,17 +250,23 @@ export class DorkingPersistenceService {
   }
 
   /**
-   * Retrieves all jobs ordered by start date
+   * Retrieves all jobs ordered by start date (scoped to userId if provided)
    */
-  static async getAllJobs(): Promise<DorkingJob[]> {
+  static async getAllJobs(userId?: string): Promise<DorkingJob[]> {
     this.initFallback();
+
+    const userFilter = userId
+      ? userId === 'usr_fixed_jon'
+        ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
+        : { userId }
+      : {};
 
     try {
       const conn = await connectMongo();
       if (conn?.connection?.db) {
         const docs = await conn.connection.db
           .collection('dorking_jobs')
-          .find({})
+          .find(userFilter)
           .sort({ startedAt: -1 })
           .toArray();
         if (docs && docs.length > 0) {
@@ -258,15 +275,20 @@ export class DorkingPersistenceService {
       }
     } catch {}
 
-    return [...this.fallbackData.jobs].sort((a, b) =>
+    let jobs = [...this.fallbackData.jobs];
+    if (userId) {
+      jobs = jobs.filter((j) => (j.userId || 'usr_fixed_jon') === userId);
+    }
+    return jobs.sort((a, b) =>
       (b.startedAt || '').localeCompare(a.startedAt || '')
     );
   }
 
   /**
-   * Retrieves discovered records with filtering
+   * Retrieves discovered records with filtering (scoped to userId if provided)
    */
   static async getRecords(filter?: {
+    userId?: string;
     domain?: string;
     provider?: string;
     dnsStatus?: string;
@@ -275,11 +297,19 @@ export class DorkingPersistenceService {
     this.initFallback();
 
     let records: DorkingRecord[] = [];
+    const userId = filter?.userId;
 
     try {
       const conn = await connectMongo();
       if (conn?.connection?.db) {
         const query: any = {};
+        if (userId) {
+          if (userId === 'usr_fixed_jon') {
+            query.$or = [{ userId }, { userId: { $exists: false } }, { userId: null }];
+          } else {
+            query.userId = userId;
+          }
+        }
         if (filter?.domain) query.rootDomain = filter.domain.toLowerCase();
         if (filter?.provider) query.searchProvider = filter.provider;
         if (filter?.dnsStatus) query.dnsStatus = filter.dnsStatus;
@@ -302,6 +332,9 @@ export class DorkingPersistenceService {
 
     // Fallback filtering
     records = [...this.fallbackData.records];
+    if (userId) {
+      records = records.filter((r) => (r.userId || 'usr_fixed_jon') === userId);
+    }
     if (filter?.domain) {
       const d = filter.domain.toLowerCase();
       records = records.filter((r) => r.rootDomain === d);
@@ -321,12 +354,12 @@ export class DorkingPersistenceService {
   }
 
   /**
-   * Aggregates overview metrics
+   * Aggregates overview metrics (scoped to userId if provided)
    */
-  static async getOverviewStats(): Promise<DorkingOverviewStats> {
+  static async getOverviewStats(userId?: string): Promise<DorkingOverviewStats> {
     this.initFallback();
-    const jobs = await this.getAllJobs();
-    const records = await this.getRecords();
+    const jobs = await this.getAllJobs(userId);
+    const records = await this.getRecords({ userId });
 
     let totalQueriesGenerated = 0;
     let totalResultsCollected = 0;
@@ -382,9 +415,27 @@ export class DorkingPersistenceService {
   }
 
   /**
-   * Complete wipe of all dorking jobs, records, and cache files
+   * Complete wipe of dorking jobs and records (scoped to userId if provided)
    */
-  static async clearAll(): Promise<void> {
+  static async clearAll(userId?: string): Promise<void> {
+    if (userId) {
+      this.fallbackData.jobs = this.fallbackData.jobs.filter((j) => (j.userId || 'usr_fixed_jon') !== userId);
+      this.fallbackData.records = this.fallbackData.records.filter((r) => (r.userId || 'usr_fixed_jon') !== userId);
+      this.saveFallback();
+
+      try {
+        const conn = await connectMongo();
+        if (conn?.connection?.db) {
+          const filter = userId === 'usr_fixed_jon'
+            ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
+            : { userId };
+          await conn.connection.db.collection('dorking_jobs').deleteMany(filter);
+          await conn.connection.db.collection('dorking_results').deleteMany(filter);
+        }
+      } catch {}
+      return;
+    }
+
     this.fallbackData = { jobs: [], records: [] };
     try {
       if (fs.existsSync(DORKING_STORAGE_FILE)) {

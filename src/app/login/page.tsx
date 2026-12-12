@@ -8,21 +8,40 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Radar } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { LoginForm } from '@/features/auth/components/LoginForm';
+import { RegisterForm } from '@/features/auth/components/RegisterForm';
 import { OtpVerification } from '@/features/auth/components/OtpVerification';
 import { IpStreamBackground } from '@/components/network/IpStreamBackground';
 import { UserSummary } from '@/types';
-import { getClientSession } from '@/lib/session';
+import { getClientSession, saveClientSession, clearClientSession } from '@/lib/session';
 
 export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
-    const session = getClientSession();
-    if (session) {
-      router.replace('/dashboard');
-    }
+    let active = true;
+    const verifyExistingSession = async () => {
+      try {
+        const res = await fetch('/api/auth/me', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (active && json.success && json.data?.user) {
+            saveClientSession(json.data.user);
+            router.replace('/dashboard');
+            return;
+          }
+        }
+        if (getClientSession()) {
+          clearClientSession();
+        }
+      } catch {}
+    };
+    verifyExistingSession();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [authData, setAuthData] = useState<{
     userId: string;
@@ -105,16 +124,61 @@ export default function LoginPage() {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
               >
-                <div style={{ marginBottom: '18px' }}>
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '18px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setAuthMode('login')}
+                    style={{
+                      flex: 1,
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      fontWeight: authMode === 'login' ? 700 : 500,
+                      background: authMode === 'login' ? '#ffffff' : 'transparent',
+                      color: authMode === 'login' ? '#0284c7' : 'var(--text-muted)',
+                      boxShadow: authMode === 'login' ? '0 1px 4px rgba(0,0,0,0.06)' : 'none',
+                    }}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthMode('register')}
+                    style={{
+                      flex: 1,
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      fontWeight: authMode === 'register' ? 700 : 500,
+                      background: authMode === 'register' ? '#ffffff' : 'transparent',
+                      color: authMode === 'register' ? '#0284c7' : 'var(--text-muted)',
+                      boxShadow: authMode === 'register' ? '0 1px 4px rgba(0,0,0,0.06)' : 'none',
+                    }}
+                  >
+                    Create Account
+                  </button>
+                </div>
+
+                <div style={{ marginBottom: '16px' }}>
                   <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
-                    Operator Authorization
+                    {authMode === 'login' ? 'Operator Authorization' : 'Create Operator Account'}
                   </h2>
                   <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Enter authorized username or phone number to sign in
+                    {authMode === 'login'
+                      ? 'Enter authorized username or phone number to sign in'
+                      : 'Register a new account with isolated workspace & data'}
                   </p>
                 </div>
 
-                <LoginForm onSuccess={handleLoginSuccess} />
+                {authMode === 'login' ? (
+                  <LoginForm onSuccess={handleLoginSuccess} />
+                ) : (
+                  <RegisterForm onSuccess={handleLoginSuccess} />
+                )}
               </motion.div>
             ) : (
               <motion.div

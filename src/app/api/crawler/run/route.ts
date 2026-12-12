@@ -1,12 +1,21 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { crawlDomain } from '@/lib/crawler/crawlerEngine';
+import { getAuthUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 // Allow Next.js route up to 120s for deep multi-source OSINT & crawl
 export const maxDuration = 120;
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const domain = body.domain || body.url || body.target;
 
@@ -23,6 +32,7 @@ export async function POST(req: Request) {
     console.log(`[API /api/crawler/run] Executing native TS crawler on: ${domain} (pages: ${maxPages}, depth: ${maxDepth})`);
 
     const result = await crawlDomain(domain, {
+      userId: authUser.id,
       maxPages,
       maxDepth,
       delayMs: 250,
