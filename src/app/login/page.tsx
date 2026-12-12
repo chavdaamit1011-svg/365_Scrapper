@@ -60,8 +60,8 @@ export default function LoginPage() {
     setStep('otp');
   };
 
-  const handleOtpSuccess = (user: UserSummary) => {
-    router.push('/dashboard');
+  const handleOtpSuccess = (_user: UserSummary) => {
+    window.location.assign('/dashboard');
   };
 
   return (
@@ -71,14 +71,17 @@ export default function LoginPage() {
         style={{
           position: 'relative',
           zIndex: 1,
-          minHeight: '100vh',
+          minHeight: '100dvh',
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '24px',
+          padding: '20px 16px',
+          overflowY: 'auto',
+          boxSizing: 'border-box',
         }}
       >
-      <div style={{ width: '100%', maxWidth: '440px' }}>
+      <div style={{ width: '100%', maxWidth: '440px', margin: 'auto 0' }}>
         {/* Clean Modern Brand Header */}
         <div style={{ textAlign: 'center', marginBottom: '22px' }}>
           <div

@@ -32,6 +32,7 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
   const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [isVerified, setIsVerified] = useState(false);
   const isVerifyingRef = useRef(false);
 
   // 60-Second Countdown Timer
@@ -87,12 +88,16 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
 
       // Save session to localStorage and cookies
       saveClientSession(json.data.user, json.data.token);
+      setIsVerified(true);
+      setInfoMessage('Verified! Redirecting to dashboard...');
       onSuccess(json.data.user);
     } catch (err: any) {
       setError('Verification service unavailable. Please try again.');
     } finally {
-      isVerifyingRef.current = false;
-      setIsVerifying(false);
+      if (!isVerified) {
+        isVerifyingRef.current = false;
+        setIsVerifying(false);
+      }
     }
   };
 
@@ -302,11 +307,11 @@ export const OtpVerification: React.FC<OtpVerificationProps> = ({
           variant="primary"
           size="lg"
           fullWidth
-          disabled={otp.length !== 6 || isExpired}
-          isLoading={isVerifying}
+          disabled={otp.length !== 6 || isExpired || isVerified}
+          isLoading={isVerifying || isVerified}
           onClick={() => handleVerify()}
         >
-          Verify OTP & Enter
+          {isVerified ? 'Entering Dashboard...' : 'Verify OTP & Enter'}
         </Button>
 
         <Button

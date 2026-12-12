@@ -304,6 +304,7 @@ export default function DashboardPage() {
 
   return (
     <div
+      className="dashboard-shell"
       style={{
         display: 'flex',
         height: '100vh',
