@@ -18,8 +18,8 @@ interface LoginFormProps {
 
 export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
   const [activeTab, setActiveTab] = useState<'username' | 'phone'>('username');
-  const [identifier, setIdentifier] = useState('jon222597');
-  const [password, setPassword] = useState('Pass@1234');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,15 +78,11 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
   const handleTabSwitch = (tab: 'username' | 'phone') => {
     setActiveTab(tab);
     setError(null);
-    if (tab === 'phone' && identifier === 'jon222597') {
-      setIdentifier('9876543211');
-    } else if (tab === 'username' && identifier === '9876543211') {
-      setIdentifier('jon222597');
-    }
+    setIdentifier('');
   };
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <form onSubmit={handleSubmit} autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Sliding Mode Switcher with Framer Motion LayoutId */}
       <div
         style={{
@@ -178,7 +174,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
       {activeTab === 'username' ? (
         <Input
           label="Username"
-          placeholder="e.g. jon222597 or admin"
+          placeholder="Enter username"
           value={identifier}
           onChange={(e) => {
             setIdentifier(e.target.value);
@@ -186,13 +182,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
           }}
           leftIcon={<User size={18} />}
           hint="Strict: min 4 chars, alphanumeric"
-          autoComplete="username"
+          autoComplete="off"
           autoFocus
         />
       ) : (
         <Input
           label="Phone Number"
-          placeholder="e.g. 9876543211"
+          placeholder="Enter 10-digit phone number"
           value={identifier}
           onChange={(e) => {
             setIdentifier(e.target.value);
@@ -200,7 +196,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
           }}
           leftIcon={<Phone size={18} />}
           hint="Strict: 10 digits mobile number"
-          autoComplete="tel"
+          autoComplete="off"
           autoFocus
         />
       )}
@@ -209,7 +205,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
       <div>
         <Input
           label="Password"
-          placeholder="Enter password (e.g. Pass@1234)"
+          placeholder="Enter your password"
           value={password}
           onChange={(e) => {
             setPassword(e.target.value);
@@ -217,7 +213,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
           }}
           isPassword
           leftIcon={<Lock size={18} />}
-          autoComplete="current-password"
+          autoComplete="new-password"
         />
       </div>
 
