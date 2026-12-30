@@ -142,7 +142,7 @@ export default function DashboardPage() {
                 item &&
                 item.id &&
                 item.domain &&
-                (!item.status || item.status === 'pending' || item.status === 'crawling') &&
+                (!item.status || item.status === 'pending') &&
                 !seenIds.has(item.id) &&
                 !seenDomains.has(item.domain.toLowerCase())
               ) {
@@ -230,7 +230,9 @@ export default function DashboardPage() {
 
     setTargets((prev) => {
       // Retain only currently active or pending targets in queue
-      const cleanPrev = prev.filter((p) => !p.status || p.status === 'pending' || p.status === 'crawling');
+      const cleanPrev = prev.filter(
+        (p) => !p.status || p.status === 'pending' || (isScrapingActive && (p.status === 'crawling' || p.status === 'paused'))
+      );
       const activeDomains = new Set(cleanPrev.map((p) => p.domain.toLowerCase()));
       const uniqueNew = newItems.filter(
         (item) => !activeDomains.has(item.domain.toLowerCase())

@@ -27,7 +27,11 @@ export const TargetInputCard: React.FC<TargetInputCardProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const existingSet = new Set(existingTargets.map((t) => t.domain.toLowerCase()));
+  const existingSet = new Set(
+    existingTargets
+      .filter((t) => !t.status || t.status === 'pending' || (isCrawling && (t.status === 'crawling' || t.status === 'paused')))
+      .map((t) => t.domain.toLowerCase())
+  );
 
   const parseInputTokens = (): TargetItem[] | null => {
     setError(null);
