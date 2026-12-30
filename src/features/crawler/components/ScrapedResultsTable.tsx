@@ -33,7 +33,13 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ScrapedDataRecord, CrawledPageDetail, ActiveWorkerSummary } from '../types/crawler.types';
 import { TargetItem } from '@/features/targets/types/target.types';
-import { exportCrawlerResultsToCSV, exportSingleTargetToCSV } from '../utils/exportCrawlerResults';
+import {
+  exportCrawlerResultsToCSV,
+  exportCrawlerResultsToTXT,
+  exportCrawlerResultsToPDF,
+  exportSingleTarget,
+  exportSingleTargetToCSV,
+} from '../utils/exportCrawlerResults';
 import { SubdomainListExplorer } from './SubdomainListExplorer';
 import { buildPhoneRedirectUrl, ScrapedPhoneDetail } from '@/lib/crawler/phoneExtractor';
 
@@ -45,6 +51,7 @@ interface ScrapedResultsTableProps {
   activeTargetDomain?: string;
   activeWorkers?: ActiveWorkerSummary[];
   activeCycle?: number;
+  userId?: string;
 }
 
 const EXCLUDED_EMAIL_PREFIXES = new Set([
@@ -150,8 +157,10 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
   activeTargetDomain,
   activeWorkers,
   activeCycle = 1,
+  userId,
 }) => {
   const [datasetView, setDatasetView] = useState<'live' | 'database'>('live');
+  const hasAutoSelectedRef = useRef(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [countryFilter, setCountryFilter] = useState<string>('ALL');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'subdomains' | 'contacts' | 'ecommerce'>('all');
@@ -162,7 +171,25 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
   const [activeChildSubdomainDomain, setActiveChildSubdomainDomain] = useState<ScrapedDataRecord | null>(null);
   const [expandedChildPagesId, setExpandedChildPagesId] = useState<string | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<'csv' | 'pdf' | 'txt'>('csv');
+  const [exportLimitInput, setExportLimitInput] = useState<string>('');
   const [isClearing, setIsClearing] = useState(false);
+
+  const parsedExportLimit = useMemo(() => {
+    const n = parseInt(exportLimitInput.trim(), 10);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  }, [exportLimitInput]);
+
+  const runBulkExport = (recs: ScrapedDataRecord[], prefix: string) => {
+    if (exportFormat === 'txt') {
+      exportCrawlerResultsToTXT(recs, prefix, parsedExportLimit);
+    } else if (exportFormat === 'pdf') {
+      exportCrawlerResultsToPDF(recs, prefix, parsedExportLimit);
+    } else {
+      exportCrawlerResultsToCSV(recs, prefix, parsedExportLimit);
+    }
+    setIsExportMenuOpen(false);
+  };
 
   // Automatically switch tabs: Live during active crawl, Database when completed/idle
   const prevIsCrawlingRef = useRef(isCrawling);
@@ -416,9 +443,10 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
       }
     }
 
-    // Also include all persistent explicit targets from localStorage
+    // Also include all persistent explicit targets from user-scoped localStorage
     try {
-      const stored = localStorage.getItem('the_scrapper_explicit_targets');
+      const explicitKey = userId ? `the_scrapper_explicit_targets_${userId}` : 'the_scrapper_explicit_targets';
+      const stored = localStorage.getItem(explicitKey);
       if (stored) {
         const arr = JSON.parse(stored);
         if (Array.isArray(arr)) {
@@ -562,7 +590,7 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
     }
 
     return finalGroups;
-  }, [records, targets]);
+  }, [records, targets, userId]);
 
   // Set of actively crawling domains from props
   const activeCrawlingDomainSet = useMemo(() => {
@@ -666,6 +694,17 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
 
     return { liveGroups: live, databaseGroups: db };
   }, [domainGroups, isCrawling, activeCrawlingDomainSet]);
+
+  // Auto-switch to Previously Scraped Database when returning/re-logging-in with saved records and no active crawl
+  useEffect(() => {
+    if (isCrawling) {
+      setDatasetView('live');
+      hasAutoSelectedRef.current = true;
+    } else if (!hasAutoSelectedRef.current && liveGroups.length === 0 && databaseGroups.length > 0) {
+      setDatasetView('database');
+      hasAutoSelectedRef.current = true;
+    }
+  }, [isCrawling, liveGroups.length, databaseGroups.length]);
 
   const activeDatasetGroups = datasetView === 'live' ? liveGroups : databaseGroups;
 
@@ -1038,7 +1077,7 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
               leftIcon={<Download size={13} />}
               rightIcon={<ChevronDown size={11} style={{ transform: isExportMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />}
             >
-              Export CSV ({filteredGroups.length})
+              Export {exportFormat.toUpperCase()} ({filteredGroups.length})
             </Button>
 
             {isExportMenuOpen && (
@@ -1056,31 +1095,105 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
                     position: 'absolute',
                     top: 'calc(100% + 4px)',
                     right: 0,
-                    width: '300px',
+                    width: '320px',
                     background: '#ffffff',
                     border: '1px solid #e2e8f0',
-                    borderRadius: '8px',
+                    borderRadius: '10px',
                     boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.06)',
                     zIndex: 100,
-                    padding: '6px',
+                    padding: '8px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '2px',
-                    maxHeight: '380px',
+                    gap: '4px',
+                    maxHeight: '440px',
                     overflowY: 'auto',
                   }}
                 >
+                  {/* Export Format & Quantity Selector */}
+                  <div style={{ padding: '6px 8px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Format</span>
+                      <div style={{ display: 'inline-flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px', gap: '2px' }}>
+                        {(['csv', 'pdf', 'txt'] as const).map((fmt) => (
+                          <button
+                            key={fmt}
+                            type="button"
+                            onClick={() => setExportFormat(fmt)}
+                            style={{
+                              padding: '3px 10px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              borderRadius: '4px',
+                              border: 'none',
+                              cursor: 'pointer',
+                              background: exportFormat === fmt ? '#0284c7' : 'transparent',
+                              color: exportFormat === fmt ? '#ffffff' : '#475569',
+                            }}
+                          >
+                            {fmt.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Limit</span>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        {[
+                          { label: 'All', val: '' },
+                          { label: '1K', val: '1000' },
+                          { label: '2K', val: '2000' },
+                          { label: '5K', val: '5000' },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setExportLimitInput(preset.val)}
+                            style={{
+                              padding: '2px 7px',
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              borderRadius: '4px',
+                              border: exportLimitInput === preset.val ? '1px solid #0284c7' : '1px solid #cbd5e1',
+                              background: exportLimitInput === preset.val ? '#e0f2fe' : '#ffffff',
+                              color: exportLimitInput === preset.val ? '#0369a1' : '#475569',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="Custom count (e.g. 1500) or empty for All"
+                      value={exportLimitInput}
+                      onChange={(e) => setExportLimitInput(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '5px 8px',
+                        fontSize: '11.5px',
+                        borderRadius: '5px',
+                        border: '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        color: '#0f172a',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+
                   <div style={{ padding: '4px 8px', fontSize: '11px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                    Bulk Export Options
+                    Bulk Export Options ({exportFormat.toUpperCase()}{parsedExportLimit ? ` • Max ${parsedExportLimit.toLocaleString()}` : ''})
                   </div>
 
                   {/* 1. Complete Database Export */}
                   <button
                     type="button"
-                    onClick={() => {
-                      exportCrawlerResultsToCSV(activeDatasetGroups, 'all_scraped_intelligence');
-                      setIsExportMenuOpen(false);
-                    }}
+                    onClick={() => runBulkExport(activeDatasetGroups, 'all_scraped_intelligence')}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1108,10 +1221,7 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
                   {filteredGroups.length !== activeDatasetGroups.length && (
                     <button
                       type="button"
-                      onClick={() => {
-                        exportCrawlerResultsToCSV(filteredGroups, 'filtered_scraped_intelligence');
-                        setIsExportMenuOpen(false);
-                      }}
+                      onClick={() => runBulkExport(filteredGroups, 'filtered_scraped_intelligence')}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -1150,7 +1260,7 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
                             key={zone.id}
                             type="button"
                             onClick={() => {
-                              exportSingleTargetToCSV(zone);
+                              exportSingleTarget(zone, exportFormat, parsedExportLimit);
                               setIsExportMenuOpen(false);
                             }}
                             style={{
@@ -1195,7 +1305,7 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
                         key={indiv.id}
                         type="button"
                         onClick={() => {
-                          exportSingleTargetToCSV(indiv);
+                          exportSingleTarget(indiv, exportFormat, parsedExportLimit);
                           setIsExportMenuOpen(false);
                         }}
                         style={{

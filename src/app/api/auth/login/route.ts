@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Only already-registered users in DB can sign in
-    const user = db.findByIdentifier(identifier);
+    const user = await db.findByIdentifierAsync(identifier);
 
     if (!user) {
       return NextResponse.json<ApiResponse>(

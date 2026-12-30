@@ -546,6 +546,7 @@ export default function DashboardPage() {
                     activeTargetDomain={crawler.stats.currentTargetName || undefined}
                     activeWorkers={crawler.stats.activeWorkersList}
                     activeCycle={crawler.cycleCount}
+                    userId={currentUser.id}
                     onClearResults={async () => {
                       setTargets([]);
                       await crawler.clearResults();

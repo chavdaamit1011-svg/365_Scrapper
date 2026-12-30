@@ -240,6 +240,39 @@ export const db = {
     return user;
   },
 
+  async findByIdentifierAsync(identifier: string): Promise<User | undefined> {
+    const local = this.findByIdentifier(identifier);
+    if (local) return local;
+
+    try {
+      const mongo = await connectMongo();
+      if (mongo) {
+        const clean = identifier.trim();
+        const lower = clean.toLowerCase();
+        const cleanPhone = clean.replace(/[\s\-\(\)]/g, '');
+        const doc = await MongoUserModel.findOne({
+          $or: [
+            { username: lower },
+            { email: lower },
+            { phoneNumber: clean },
+            ...(cleanPhone ? [{ phoneNumber: cleanPhone }] : []),
+          ],
+        }).lean();
+
+        if (doc) {
+          const u = doc as unknown as User;
+          const users = this.getUsers();
+          if (!users.some((x) => x.id === u.id)) {
+            users.push(u);
+            saveUsersToDisk(users);
+          }
+          return u;
+        }
+      }
+    } catch {}
+    return undefined;
+  },
+
   async createUser(data: {
     username: string;
     phoneNumber: string;

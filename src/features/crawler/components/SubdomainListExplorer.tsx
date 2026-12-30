@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { SubdomainItemDetail } from '../types/crawler.types';
+import { exportCrawlerResultsToCSV, exportCrawlerResultsToPDF } from '../utils/exportCrawlerResults';
 
 interface SubdomainListExplorerProps {
   subdomains: string[];
@@ -35,6 +36,7 @@ export const SubdomainListExplorer: React.FC<SubdomainListExplorerProps> = ({
   const [pageSize, setPageSize] = useState<number>(50);
   const [copiedItem, setCopiedItem] = useState<string | null>(null);
   const [isCopiedAll, setIsCopiedAll] = useState(false);
+  const [exportLimit, setExportLimit] = useState<string>('all');
 
   // Helper to determine depth
   const getSubdomainDepth = (sub: string, rootDomain: string) => {
@@ -106,17 +108,53 @@ export const SubdomainListExplorer: React.FC<SubdomainListExplorerProps> = ({
     setTimeout(() => setIsCopiedAll(false), 2000);
   };
 
-  const handleDownloadList = () => {
-    const text = filteredSubdomains.join('\n');
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${domainName}_subdomains_${filteredSubdomains.length}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const getSlicedSubdomains = () => {
+    const parsedLimit = exportLimit === 'all' ? undefined : parseInt(exportLimit, 10);
+    return parsedLimit && parsedLimit > 0 ? filteredSubdomains.slice(0, parsedLimit) : filteredSubdomains;
+  };
+
+  const handleDownloadList = (format: 'txt' | 'csv' | 'pdf' = 'txt') => {
+    const listToExport = getSlicedSubdomains();
+    if (format === 'txt') {
+      const text = listToExport.join('\n');
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${domainName}_subdomains_${listToExport.length}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    const fakeRecord: any = {
+      id: `sub_export_${domainName}`,
+      domain: domainName,
+      rootDomain: domainName,
+      subdomain: domainName,
+      subdomains: listToExport,
+      subdomainCount: listToExport.length,
+      emails: [],
+      emailCount: 0,
+      phones: [],
+      crawledPages: [],
+      pagesCrawled: 0,
+      category: 'Subdomain Export',
+      categoryIcon: '🌐',
+      country: '',
+      countryCode: '',
+      countryFlag: '',
+      status: 'RESOLVED',
+      discoveredAt: new Date().toISOString(),
+    };
+    const cleanPrefix = domainName.replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (format === 'csv') {
+      exportCrawlerResultsToCSV([fakeRecord], `${cleanPrefix}_subdomains`, listToExport.length);
+    } else {
+      exportCrawlerResultsToPDF([fakeRecord], `${cleanPrefix}_subdomains`, listToExport.length);
+    }
   };
 
   return (
@@ -194,9 +232,76 @@ export const SubdomainListExplorer: React.FC<SubdomainListExplorerProps> = ({
             <span>{isCopiedAll ? 'Copied All!' : `Copy (${totalItems.toLocaleString()})`}</span>
           </button>
 
+          <select
+            value={exportLimit}
+            onChange={(e) => setExportLimit(e.target.value)}
+            title="Select how many subdomains to export"
+            style={{
+              padding: '5px 8px',
+              fontSize: '12px',
+              fontWeight: 600,
+              borderRadius: '6px',
+              background: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              color: '#334155',
+              cursor: 'pointer',
+              outline: 'none',
+            }}
+          >
+            <option value="all">All ({totalItems.toLocaleString()})</option>
+            <option value="1000">Top 1,000 (1K)</option>
+            <option value="2000">Top 2,000 (2K)</option>
+            <option value="5000">Top 5,000 (5K)</option>
+            <option value="10000">Top 10,000 (10K)</option>
+          </select>
+
           <button
             type="button"
-            onClick={handleDownloadList}
+            onClick={() => handleDownloadList('csv')}
+            title="Download subdomains as CSV"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '5px 10px',
+              fontSize: '12px',
+              fontWeight: 600,
+              borderRadius: '6px',
+              background: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              color: '#0f172a',
+              cursor: 'pointer',
+            }}
+          >
+            <Download size={12} />
+            <span>CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleDownloadList('pdf')}
+            title="Download subdomains as PDF"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '5px 10px',
+              fontSize: '12px',
+              fontWeight: 600,
+              borderRadius: '6px',
+              background: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              color: '#0f172a',
+              cursor: 'pointer',
+            }}
+          >
+            <Download size={12} />
+            <span>PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleDownloadList('txt')}
             title="Download subdomains as text file"
             style={{
               display: 'inline-flex',
@@ -214,7 +319,7 @@ export const SubdomainListExplorer: React.FC<SubdomainListExplorerProps> = ({
             }}
           >
             <Download size={13} />
-            <span>Export TXT</span>
+            <span>TXT</span>
           </button>
         </div>
       </div>
