@@ -547,6 +547,12 @@ export default function DashboardPage() {
                     isCrawling={crawler.status === 'RUNNING'}
                     activeTargetDomain={crawler.stats.currentTargetName || undefined}
                     activeWorkers={crawler.stats.activeWorkersList}
+                    activeTargetResult={{
+                      subdomains: crawler.stats.activeTargetSubdomains ?? 0,
+                      emails: crawler.stats.activeTargetEmails ?? 0,
+                      phones: crawler.stats.activeTargetPhones ?? 0,
+                      pages: crawler.stats.activeTargetPages ?? 0,
+                    }}
                     activeCycle={crawler.cycleCount}
                     userId={currentUser.id}
                     onClearResults={async () => {

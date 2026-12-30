@@ -50,6 +50,12 @@ interface ScrapedResultsTableProps {
   onClearResults?: () => void;
   activeTargetDomain?: string;
   activeWorkers?: ActiveWorkerSummary[];
+  activeTargetResult?: {
+    subdomains: number;
+    emails: number;
+    phones: number;
+    pages: number;
+  };
   activeCycle?: number;
   userId?: string;
 }
@@ -156,6 +162,7 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
   onClearResults,
   activeTargetDomain,
   activeWorkers,
+  activeTargetResult,
   activeCycle = 1,
   userId,
 }) => {
@@ -629,27 +636,46 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
 
       if (isCurrentlyScraping) {
         const activeWorkerForDomain = activeWorkers?.find(
-          (w) => w.domain?.toLowerCase().trim() === group.domain.toLowerCase().trim()
+          (w) => w.domain?.toLowerCase().trim() === dLower
         );
-        if (activeWorkerForDomain) {
-          const liveSubCount = Math.max(group.subdomainCount || 0, activeWorkerForDomain.subdomainsCount || 0);
-          const livePageCount = Math.max(group.pagesCrawled || 0, activeWorkerForDomain.pagesCrawled || 0);
-          live.push({
-            ...group,
-            subdomainCount: liveSubCount,
-            pagesCrawled: livePageCount,
-            status: 'CRAWLING',
-          });
-        } else {
-          live.push(group);
-        }
-        // Keep previously scraped historical record visible in Previously Scraped Database during re-crawl
-        if ((group.subdomains?.length || 0) > 0 || (group.subdomainCount || 0) > 0 || (group.pagesCrawled || 0) > 0) {
+        const isMainActiveTarget = activeTargetDomain?.toLowerCase().trim() === dLower;
+        const hasSavedDbData =
+          (group.subdomains?.length || 0) > 0 ||
+          (group.subdomainCount || 0) > 0 ||
+          (group.pagesCrawled || 0) > 0;
+
+        // Keep previously scraped historical record untouched in Previously Scraped Database during re-crawl
+        if (hasSavedDbData) {
           db.push({
             ...group,
             status: 'COMPLETED',
           });
         }
+
+        const liveSubCount = activeWorkerForDomain
+          ? (activeWorkerForDomain.subdomainsCount || 0)
+          : (isMainActiveTarget && activeTargetResult ? activeTargetResult.subdomains : (hasSavedDbData ? 0 : (group.subdomainCount || 0)));
+        const livePageCount = activeWorkerForDomain
+          ? (activeWorkerForDomain.pagesCrawled || 0)
+          : (isMainActiveTarget && activeTargetResult ? activeTargetResult.pages : (hasSavedDbData ? 0 : (group.pagesCrawled || 0)));
+        const liveEmailCount = activeWorkerForDomain
+          ? (activeWorkerForDomain.emailsCount || 0)
+          : (isMainActiveTarget && activeTargetResult ? activeTargetResult.emails : (hasSavedDbData ? 0 : (group.emailCount || 0)));
+
+        live.push({
+          ...group,
+          subdomains: hasSavedDbData ? [] : group.subdomains,
+          subdomainCount: liveSubCount,
+          pagesCrawled: livePageCount,
+          crawledPages: hasSavedDbData ? [] : group.crawledPages,
+          email: hasSavedDbData ? '' : group.email,
+          emails: hasSavedDbData ? [] : group.emails,
+          verifiedEmails: hasSavedDbData ? [] : group.verifiedEmails,
+          emailCount: liveEmailCount,
+          phones: hasSavedDbData ? [] : group.phones,
+          scrapedPhones: hasSavedDbData ? [] : group.scrapedPhones,
+          status: 'CRAWLING',
+        });
       } else {
         db.push(group);
       }
@@ -666,41 +692,48 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
           const activeWorkerForDomain = activeWorkers?.find(
             (w) => w.domain?.toLowerCase().trim() === activeDomain || w.subTarget?.toLowerCase().trim() === activeDomain
           );
-          const liveSubs = existingDoc?.subdomains && existingDoc.subdomains.length > 0
-            ? existingDoc.subdomains
-            : [];
-          const liveSubCount = existingDoc?.subdomainCount || liveSubs.length || activeWorkerForDomain?.subdomainsCount || 0;
+          const isMainActiveTarget = activeTargetDomain?.toLowerCase().trim() === activeDomain;
+          const liveSubCount = activeWorkerForDomain
+            ? (activeWorkerForDomain.subdomainsCount || 0)
+            : (isMainActiveTarget && activeTargetResult ? activeTargetResult.subdomains : 0);
+          const livePageCount = activeWorkerForDomain
+            ? (activeWorkerForDomain.pagesCrawled || 0)
+            : (isMainActiveTarget && activeTargetResult ? activeTargetResult.pages : 0);
+          const liveEmailCount = activeWorkerForDomain
+            ? (activeWorkerForDomain.emailsCount || 0)
+            : (isMainActiveTarget && activeTargetResult ? activeTargetResult.emails : 0);
 
           live.push({
-            id: isTld ? `tld_zone_${activeDomain.replace(/^\./, '')}` : (existingDoc?.id || `live_active_${activeDomain}`),
+            id: isTld ? `tld_zone_${activeDomain.replace(/^\./, '')}` : `live_active_${activeDomain}`,
             domain: activeDomain,
             rootDomain: activeDomain,
             subdomain: activeDomain,
-            subdomains: liveSubs,
+            subdomains: [],
             subdomainCount: liveSubCount,
-            email: existingDoc?.email || '',
-            emails: existingDoc?.emails || [],
-            phones: existingDoc?.phones || [],
-            crawledPages: existingDoc?.crawledPages || [],
-            pagesCrawled: existingDoc?.pagesCrawled || activeWorkerForDomain?.pagesCrawled || 0,
+            email: '',
+            emails: [],
+            emailCount: liveEmailCount,
+            phones: [],
+            crawledPages: [],
+            pagesCrawled: livePageCount,
             category: isTld ? 'TLD Zone Scope' : (existingDoc?.category || 'Deep Recon & Subdomain Discovery...'),
             categoryIcon: existingDoc?.categoryIcon || (isTld ? '🌐' : '🔍'),
             country: existingDoc?.country || (activeDomain.endsWith('.in') ? 'India' : 'Global'),
             countryCode: existingDoc?.countryCode || (activeDomain.endsWith('.in') ? 'IN' : 'INT'),
             countryFlag: existingDoc?.countryFlag || (activeDomain.endsWith('.in') ? '🇮🇳' : '🌐'),
             status: 'CRAWLING',
-            discoveredAt: existingDoc?.discoveredAt || new Date().toISOString(),
+            discoveredAt: new Date().toISOString(),
             isTldZone: isTld,
             tldZone: isTld ? activeDomain : existingDoc?.tldZone,
-            childDomains: existingDoc?.childDomains || [],
-            childDomainCount: existingDoc?.childDomainCount || 0,
+            childDomains: [],
+            childDomainCount: 0,
           });
         }
       }
     }
 
     return { liveGroups: live, databaseGroups: db };
-  }, [domainGroups, isCrawling, activeCrawlingDomainSet]);
+  }, [domainGroups, isCrawling, activeCrawlingDomainSet, activeWorkers, activeTargetDomain, activeTargetResult, records]);
 
   // Auto-switch to Previously Scraped Database when returning/re-logging-in with saved records and no active crawl
   useEffect(() => {

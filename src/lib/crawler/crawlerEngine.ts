@@ -118,8 +118,10 @@ export async function crawlDomain(
     ? { $or: [{ userId }, { userId: { $exists: false } }, { userId: null }] }
     : { userId };
 
-  // Always pre-load existing MongoDB intelligence (even on Cycle 1) so re-crawling an
-  // existing domain strictly merges (old ∪ new) and never overwrites or shrinks historical data.
+  // Check if this domain already exists in MongoDB so we do NOT overwrite its historical
+  // Previously Scraped Database record during a live re-crawl.
+  // Live run discoveries stay isolated in memory/onProgress until reconcileAndStoreResult()
+  // merges (old ∪ new) on completion!
   let existingRecord: ScrapedDomainRecord | null = null;
   const currentCycleNum = options.cycle || 1;
 
@@ -132,32 +134,10 @@ export async function crawlDomain(
       });
       if (existingDoc) {
         existingRecord = existingDoc as unknown as ScrapedDomainRecord;
-        if (Array.isArray(existingRecord.verifiedEmails)) {
-          for (const em of existingRecord.verifiedEmails) {
-            if (em?.email) allEmails.set(em.email.toLowerCase(), em);
-          }
-        }
-        if (Array.isArray(existingRecord.scrapedPhones)) {
-          for (const ph of existingRecord.scrapedPhones) {
-            if (ph?.phone) allPhones.set(ph.phone, ph);
-          }
-        }
-        if (Array.isArray(existingRecord.subdomains)) {
-          for (const sub of existingRecord.subdomains) {
-            addSafeSubdomain(sub);
-          }
-        }
-        if (Array.isArray(existingRecord.crawledPages)) {
-          for (const pg of existingRecord.crawledPages) {
-            if (pg?.url) {
-              visitedRecords.push(pg);
-            }
-          }
-        }
       }
     }
   } catch (err) {
-    console.warn('[CrawlerEngine] Could not pre-load existing record:', err);
+    console.warn('[CrawlerEngine] Could not check existing record:', err);
   }
 
   // Step 1: Subdomain Reconnaissance & Real Search Dorking
@@ -222,17 +202,21 @@ export async function crawlDomain(
     isExplicitTarget: options.isExplicitTarget ?? !options.tldZone,
   };
 
-  try {
-    const conn = await connectMongo();
-    if (conn?.connection?.db) {
-      await conn.connection.db.collection('scraped_results').updateOne(
-        { id: scopedDomainId },
-        { $set: checkpointRecord, $setOnInsert: { createdAt: new Date().toISOString() } },
-        { upsert: true }
-      );
+  // Only write initial checkpoint to scraped_results if this is a brand-new domain.
+  // If existingRecord exists, keep Previously Scraped Database untouched until reconcileAndStoreResult() merges (old ∪ new).
+  if (!existingRecord) {
+    try {
+      const conn = await connectMongo();
+      if (conn?.connection?.db) {
+        await conn.connection.db.collection('scraped_results').updateOne(
+          { id: scopedDomainId },
+          { $set: checkpointRecord, $setOnInsert: { createdAt: new Date().toISOString() } },
+          { upsert: true }
+        );
+      }
+    } catch (e) {
+      // Non-blocking
     }
-  } catch (e) {
-    // Non-blocking
   }
 
   if (options.onProgress) {
