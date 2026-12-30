@@ -342,8 +342,41 @@ export async function reconcileAndStoreResult(
     { upsert: true }
   );
 
-  // 5. Sync to primary dashboard collection: scraped_results (Zero duplicate subdomains)
+  // 5. Sync to primary dashboard collection: scraped_results (Zero duplicate subdomains, strictly additive merge)
+  const existingScraped = await db.collection('scraped_results').findOne({ id: domainId });
+  const mergedSubdomains = Array.from(new Set([
+    ...allSubdomainNames,
+    ...(Array.isArray(existingScraped?.subdomains) ? existingScraped.subdomains : []),
+  ])).sort();
+
   const { id: recId, domain: recDomain, ...restRecord } = record;
+  const mergedEmails = Array.from(new Set([
+    ...(Array.isArray(existingScraped?.emails) ? existingScraped.emails : []),
+    ...(Array.isArray(restRecord.emails) ? restRecord.emails : []),
+  ]));
+  const mergedPhones = Array.from(new Set([
+    ...(Array.isArray(existingScraped?.phones) ? existingScraped.phones : []),
+    ...(Array.isArray(restRecord.phones) ? restRecord.phones : []),
+  ]));
+
+  const verifiedEmailMap = new Map<string, any>();
+  for (const em of [...(existingScraped?.verifiedEmails || []), ...(restRecord.verifiedEmails || [])]) {
+    if (em?.email) verifiedEmailMap.set(String(em.email).toLowerCase(), em);
+  }
+  const mergedVerifiedEmails = Array.from(verifiedEmailMap.values());
+
+  const scrapedPhoneMap = new Map<string, any>();
+  for (const ph of [...(existingScraped?.scrapedPhones || []), ...(restRecord.scrapedPhones || [])]) {
+    if (ph?.phone) scrapedPhoneMap.set(String(ph.phone), ph);
+  }
+  const mergedScrapedPhones = Array.from(scrapedPhoneMap.values());
+
+  const crawledPageMap = new Map<string, any>();
+  for (const pg of [...(existingScraped?.crawledPages || []), ...(restRecord.crawledPages || [])]) {
+    if (pg?.url) crawledPageMap.set(String(pg.url), pg);
+  }
+  const mergedCrawledPages = Array.from(crawledPageMap.values());
+
   await db.collection('scraped_results').updateOne(
     { id: domainId },
     {
@@ -352,8 +385,15 @@ export async function reconcileAndStoreResult(
         id: domainId,
         userId,
         domain: record.domain,
-        subdomains: allSubdomainNames,
-        subdomainCount: allSubdomainNames.length,
+        subdomains: mergedSubdomains,
+        subdomainCount: mergedSubdomains.length,
+        emails: mergedEmails,
+        emailCount: Math.max(restRecord.emailCount || 0, mergedEmails.length, mergedVerifiedEmails.length),
+        verifiedEmails: mergedVerifiedEmails,
+        phones: mergedPhones,
+        scrapedPhones: mergedScrapedPhones,
+        crawledPages: mergedCrawledPages,
+        pagesCrawled: Math.max(restRecord.pagesCrawled || 0, existingScraped?.pagesCrawled || 0, mergedCrawledPages.length),
         subdomainDetails,
         reconciliation: stats,
         updatedAt: nowIso,

@@ -643,6 +643,13 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
         } else {
           live.push(group);
         }
+        // Keep previously scraped historical record visible in Previously Scraped Database during re-crawl
+        if ((group.subdomains?.length || 0) > 0 || (group.subdomainCount || 0) > 0 || (group.pagesCrawled || 0) > 0) {
+          db.push({
+            ...group,
+            status: 'COMPLETED',
+          });
+        }
       } else {
         db.push(group);
       }
