@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, clearSessionCookie } from '@/lib/auth';
+import { getAuthUser, clearSessionCookie, signSessionToken, setSessionCookie } from '@/lib/auth';
 import { ApiResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -11,13 +11,17 @@ export async function GET(req: NextRequest) {
       { success: false, message: 'Not authenticated.' },
       { status: 401 }
     );
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     return res;
   }
 
-  return NextResponse.json<ApiResponse>({
+  // Sliding refresh: keep persistent session alive until user manually logs out
+  const refreshedToken = signSessionToken(user);
+  const res = NextResponse.json<ApiResponse>({
     success: true,
     message: 'Session active.',
     data: { user },
   });
+  setSessionCookie(res, refreshedToken, req);
+  return res;
 }

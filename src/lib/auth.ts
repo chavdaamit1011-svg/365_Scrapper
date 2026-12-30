@@ -5,7 +5,9 @@ import { db } from './db';
 import { UserSummary } from '@/types';
 
 export const SESSION_COOKIE_NAME = 'screpper_session';
-const SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours
+// Persistent session until manual logout (400 days maxAge per browser cookie spec, 10 years JWT)
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 365 * 10; // 10 years
+const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400; // 400 days (browser maximum)
 
 export interface SessionPayload {
   userId: string;
@@ -142,7 +144,7 @@ export function setSessionCookie(res: NextResponse, token: string, req?: NextReq
     sameSite: 'lax',
     secure: isHttpsRequest(req),
     path: '/',
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
   });
 }
 
