@@ -352,6 +352,7 @@ export async function reconcileAndStoreResult(
   const { id: recId, domain: recDomain, ...restRecord } = record;
   const mergedEmails = Array.from(new Set([
     ...(Array.isArray(existingScraped?.emails) ? existingScraped.emails : []),
+    ...existingEmailDocs.map((e: any) => e.email).filter(Boolean),
     ...(Array.isArray(restRecord.emails) ? restRecord.emails : []),
   ]));
   const mergedPhones = Array.from(new Set([
@@ -387,6 +388,7 @@ export async function reconcileAndStoreResult(
         domain: record.domain,
         subdomains: mergedSubdomains,
         subdomainCount: mergedSubdomains.length,
+        email: restRecord.email || existingScraped?.email || mergedEmails[0] || '',
         emails: mergedEmails,
         emailCount: Math.max(restRecord.emailCount || 0, mergedEmails.length, mergedVerifiedEmails.length),
         verifiedEmails: mergedVerifiedEmails,

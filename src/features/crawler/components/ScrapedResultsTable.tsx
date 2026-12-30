@@ -664,16 +664,9 @@ export const ScrapedResultsTable: React.FC<ScrapedResultsTableProps> = ({
 
         live.push({
           ...group,
-          subdomains: hasSavedDbData ? [] : group.subdomains,
           subdomainCount: liveSubCount,
           pagesCrawled: livePageCount,
-          crawledPages: hasSavedDbData ? [] : group.crawledPages,
-          email: hasSavedDbData ? '' : group.email,
-          emails: hasSavedDbData ? [] : group.emails,
-          verifiedEmails: hasSavedDbData ? [] : group.verifiedEmails,
           emailCount: liveEmailCount,
-          phones: hasSavedDbData ? [] : group.phones,
-          scrapedPhones: hasSavedDbData ? [] : group.scrapedPhones,
           status: 'CRAWLING',
         });
       } else {
