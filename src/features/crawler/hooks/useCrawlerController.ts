@@ -1037,52 +1037,108 @@ export function useCrawlerController(
     }
   }, [onTargetStatusChange, updateWorkerTelemetry, persistSessionState]);
 
-  // Hydrate session & scraped results from Storage & Re-attach to Running Crawl on Mount / Refresh
+  // Apply server-side 24/7 daemon session snapshot to React state
+  const applyDaemonSession = useCallback(
+    (sess: any) => {
+      if (!sess) return;
+      const nextStatus = (sess.status || 'IDLE') as CrawlerExecutionState;
+      setStatus(nextStatus);
+      statusRef.current = nextStatus;
+      setIsContinuousMode(sess.isContinuous !== undefined ? Boolean(sess.isContinuous) : true);
+      setCycleCount(sess.cycleCount || 1);
+      cycleCountRef.current = sess.cycleCount || 1;
+      setSessionTotal(sess.totalTargets || 0);
+      setProcessedTargetsCount(sess.processedTargets || 0);
+      setCurrentTargetName(sess.currentTargetName || null);
+      setActivePhase(sess.activePhase || 'Standby');
+
+      const pct = typeof sess.progressPercent === 'number' ? sess.progressPercent : 0;
+      currentCycleProgressRef.current = pct;
+      setTargetSubProgress(pct);
+
+      if (sess.activeTargetResult) {
+        setActiveTargetResult(sess.activeTargetResult);
+      }
+
+      if (typeof sess.zoneTotalRootDomains === 'number') {
+        currentCycleTotalCountRef.current = sess.zoneTotalRootDomains;
+        setZoneDiscoveredCount(sess.zoneTotalRootDomains);
+        zoneDiscoveredCountRef.current = sess.zoneTotalRootDomains;
+      }
+      if (typeof sess.zoneScannedDomains === 'number') {
+        setZoneScannedCount(sess.zoneScannedDomains);
+        zoneScannedCountRef.current = sess.zoneScannedDomains;
+      }
+
+      pausedElapsedRef.current = sess.pausedElapsedSeconds || 0;
+      if (nextStatus === 'RUNNING' && sess.startedAtMs) {
+        startTimeRef.current = sess.startedAtMs;
+        isPausedRef.current = false;
+        isCancelledRef.current = false;
+        setElapsedSeconds(
+          (sess.pausedElapsedSeconds || 0) + Math.max(0, Math.floor((Date.now() - sess.startedAtMs) / 1000))
+        );
+      } else {
+        startTimeRef.current = null;
+        isPausedRef.current = nextStatus === 'PAUSED';
+        setElapsedSeconds(sess.pausedElapsedSeconds || 0);
+      }
+
+      if (Array.isArray(sess.targets) && onTargetsSync && sess.targets.length > 0 && nextStatus === 'RUNNING') {
+        onTargetsSync(sess.targets);
+      }
+    },
+    [onTargetsSync]
+  );
+
+  // Hydrate live 24/7 daemon session from MongoDB on mount / userId change
   useEffect(() => {
     if (!userId) return;
-    try {
-      const storedSessionRaw = localStorage.getItem(sessionStorageKey);
-      if (storedSessionRaw) {
-        const sess = JSON.parse(storedSessionRaw);
-        if (sess && (sess.status === 'RUNNING' || sess.status === 'PAUSED')) {
-          console.log('[useCrawlerController] Restoring active crawler session after page refresh:', sess);
-          setStatus(sess.status);
-          statusRef.current = sess.status;
-          setIsContinuousMode(sess.isContinuous !== undefined ? sess.isContinuous : true);
-          setCycleCount(sess.cycleCount || 1);
-          cycleCountRef.current = sess.cycleCount || 1;
-          pausedElapsedRef.current = sess.pausedElapsed || 0;
-
-          if (sess.status === 'RUNNING') {
-            startTimeRef.current = sess.startTimeMs || Date.now();
-            setElapsedSeconds(getWallClockElapsed());
-          } else {
-            startTimeRef.current = null;
-            setElapsedSeconds(sess.pausedElapsed || 0);
-          }
-
-          if (sess.currentTargetName) {
-            setCurrentTargetName(sess.currentTargetName);
-          }
-
-          // Seamless auto-resume on refresh if session was RUNNING
-          if (sess.status === 'RUNNING') {
-            isCancelledRef.current = false;
-            isPausedRef.current = false;
-            setTimeout(() => {
-              startWorkerLoop();
-            }, 100);
+    let active = true;
+    const syncInitial = async () => {
+      try {
+        const res = await fetch('/api/crawler/daemon', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json.success && json.session) {
+          applyDaemonSession(json.session);
+          if (json.session.status === 'RUNNING') {
+            await fetchMongoResults();
           }
         }
+      } catch (e) {
+        console.warn('[useCrawlerController] Could not sync daemon session:', e);
       }
-    } catch (e) {
-      console.warn('[useCrawlerController] Could not restore crawler session:', e);
-    }
-  }, [getWallClockElapsed, startWorkerLoop]);
+    };
+    syncInitial();
+    return () => {
+      active = false;
+    };
+  }, [userId, applyDaemonSession, fetchMongoResults]);
 
-  // START CRAWLER: Starts the continuous cycle engine
+  // Poll server-side 24/7 daemon & MongoDB results every 3s while RUNNING or PAUSED
+  useEffect(() => {
+    if (!userId || (status !== 'RUNNING' && status !== 'PAUSED')) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch('/api/crawler/daemon', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.session) {
+            applyDaemonSession(json.session);
+          }
+        }
+        if (statusRef.current === 'RUNNING') {
+          await fetchMongoResults();
+        }
+      } catch {}
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [userId, status, applyDaemonSession, fetchMongoResults]);
+
+  // START CRAWLER: Starts the 24/7 server-side continuous daemon
   const startCrawler = useCallback(
-    (overrideTargets?: TargetItem[] | unknown) => {
+    async (overrideTargets?: TargetItem[] | unknown) => {
       let queueToUse = targetsRef.current;
       if (Array.isArray(overrideTargets) && overrideTargets.length > 0) {
         queueToUse = overrideTargets;
@@ -1110,26 +1166,36 @@ export function useCrawlerController(
       pausedElapsedRef.current = 0;
       setCycleCount(1);
       cycleCountRef.current = 1;
-      setTargetSubProgress(1);
-      currentCycleProgressRef.current = 1;
-      maxSessionProgressRef.current = 1;
+      setTargetSubProgress(5);
+      currentCycleProgressRef.current = 5;
+      maxSessionProgressRef.current = 5;
+      setCurrentTargetName(queueToUse[0]?.domain || null);
+      setActivePhase(`Starting 24/7 Server Daemon for ${queueToUse[0]?.domain || 'targets'}...`);
 
-      persistSessionState({
-        status: 'RUNNING',
-        startTimeMs: Date.now(),
-        pausedElapsed: 0,
-        cycleCount: 1,
-        currentTargetName: queueToUse[0]?.domain || null,
-      });
-
-      startWorkerLoop();
+      try {
+        const res = await fetch('/api/crawler/daemon', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'start',
+            targets: queueToUse.map((t) => ({ id: t.id, domain: t.domain, type: t.type })),
+            isContinuous: isContinuousMode,
+          }),
+        });
+        const json = await res.json();
+        if (json.success && json.session) {
+          applyDaemonSession(json.session);
+        }
+      } catch (e) {
+        console.warn('[useCrawlerController] Failed to start server daemon:', e);
+      }
     },
-    [startWorkerLoop, onTargetStatusChange, persistSessionState]
+    [onTargetStatusChange, isContinuousMode, applyDaemonSession]
   );
 
-  // ENQUEUE TARGETS: Adds to queue and continues loop
+  // ENQUEUE TARGETS: Adds to 24/7 server daemon queue
   const enqueueTargets = useCallback(
-    (newItems: TargetItem[]) => {
+    async (newItems: TargetItem[]) => {
       if (!newItems || newItems.length === 0) return;
       const existingIds = new Set(targetsRef.current.map((t) => t.id));
       const toAdd = newItems.filter((item) => !existingIds.has(item.id));
@@ -1138,15 +1204,22 @@ export function useCrawlerController(
       targetsRef.current = [...targetsRef.current, ...toAdd];
       setSessionTotal((prev) => prev + toAdd.length);
 
-      if (status === 'RUNNING' && !isLoopRunningRef.current) {
-        startWorkerLoop();
-      }
+      try {
+        await fetch('/api/crawler/daemon', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'enqueue',
+            targets: toAdd.map((t) => ({ id: t.id, domain: t.domain, type: t.type })),
+          }),
+        });
+      } catch {}
     },
-    [status, startWorkerLoop]
+    []
   );
 
   // PAUSE CRAWLER
-  const pauseCrawler = useCallback(() => {
+  const pauseCrawler = useCallback(async () => {
     isPausedRef.current = true;
     const curElapsed = getWallClockElapsed();
     pausedElapsedRef.current = curElapsed;
@@ -1163,15 +1236,17 @@ export function useCrawlerController(
       }
     }
     setActivePhase('Crawler Paused by Operator');
-    persistSessionState({
-      status: 'PAUSED',
-      startTimeMs: null,
-      pausedElapsed: curElapsed,
-    });
-  }, [getWallClockElapsed, onTargetStatusChange, persistSessionState]);
+    try {
+      await fetch('/api/crawler/daemon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'pause' }),
+      });
+    } catch {}
+  }, [getWallClockElapsed, onTargetStatusChange]);
 
   // RESUME CRAWLER
-  const resumeCrawler = useCallback(() => {
+  const resumeCrawler = useCallback(async () => {
     isPausedRef.current = false;
     isCancelledRef.current = false;
     const now = Date.now();
@@ -1186,17 +1261,17 @@ export function useCrawlerController(
     }
     setStatus('RUNNING');
     statusRef.current = 'RUNNING';
-    persistSessionState({
-      status: 'RUNNING',
-      startTimeMs: now,
-    });
-    if (!isLoopRunningRef.current) {
-      startWorkerLoop();
-    }
-  }, [startWorkerLoop, onTargetStatusChange, persistSessionState]);
+    try {
+      await fetch('/api/crawler/daemon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resume' }),
+      });
+    } catch {}
+  }, [onTargetStatusChange]);
 
   // CANCEL CRAWLER: Operator manual stop
-  const cancelCrawler = useCallback(() => {
+  const cancelCrawler = useCallback(async () => {
     isCancelledRef.current = true;
     isPausedRef.current = false;
     isLoopRunningRef.current = false;
@@ -1229,7 +1304,12 @@ export function useCrawlerController(
       localStorage.removeItem(sessionStorageKey);
     } catch (e) {}
 
-    // Cancel active backend jobs so engine unblocks immediately
+    // Stop server-side 24/7 daemon & cancel active jobs
+    fetch('/api/crawler/daemon', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'stop' }),
+    }).catch(() => {});
     fetch('/api/crawl-jobs/cancel', { method: 'POST' }).catch(() => {});
   }, [getWallClockElapsed, onTargetStatusChange, updateWorkerTelemetry, sessionStorageKey]);
 
@@ -1278,8 +1358,13 @@ export function useCrawlerController(
       sessionStorage.clear();
     } catch (e) {}
 
-    // 3. Trigger permanent purge in MongoDB, Redis, Dorking & disk JSON
+    // 3. Trigger permanent purge in MongoDB, Redis, Daemon Session, Dorking & disk JSON
     try {
+      await fetch('/api/crawler/daemon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear' }),
+      }).catch(() => {});
       const res = await fetch('/api/crawler/results', { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
